@@ -1,16 +1,17 @@
 """
-End Reflection Loss (ERL) calculations based on ASHRAE 2015 Applications Handbook, Chapter 48.
+End Reflection Loss (ERL) calculations based on ASHRAE 2015 Applications Handbook, Chapter 48
+and AHRI Standard 880.
 
 Implements:
 - Effective diameter for rectangular ducts: D = sqrt(4A / pi)
 - Table 28 ERL values (flush termination) with linear interpolation across diameter and frequency
-- Simplified ERL equation (Cunefare & Michaud 2008):
-  ERL_dB = 10 * log10(1 + (a1 * D * f / c) ** a2)
+- AHRI 880 ERL equation:
+  ERL_dB = 10 * log10(1 + (a1 * c / (π * f * D)) ** a2)
 
 Notes
 - For the equation, D and c must use consistent units. Defaults assume D in feet and c ~ 1125 ft/s.
 - Table 28 uses duct diameters in inches and octave-band mid-frequencies: 63, 125, 250, 500, 1000 Hz.
-- Per ASHRAE, a1, a2 for terminations:
+- Per AHRI 880, a1, a2 for terminations:
   - flush: a1 = 0.7, a2 = 2
   - free space: a1 = 1.0, a2 = 2
 
@@ -183,7 +184,12 @@ def erl_from_equation(
     diameter_units: Literal["ft", "in"] = "ft",
     termination: Termination = "flush",
 ) -> float:
-    """Compute ERL [dB] using ERL = 10 * log10(1 + (a1 * D * f / c) ** a2).
+    """Compute ERL [dB] using AHRI 880 formula: ERL = 10 * log10(1 + (a1 * c / (π * f * D)) ** a2).
+
+    End reflection loss decreases with increasing frequency (larger ducts relative to
+    wavelength have less reflection). At low frequencies the duct opening acts like
+    a poor radiator; at high frequencies (above ~1 kHz for typical outlets) ERL
+    approaches 0 dB.
 
     Parameters
     - diameter: duct diameter in feet (default) or inches if diameter_units == 'in'
@@ -210,7 +216,9 @@ def erl_from_equation(
         raise ValueError("Speed of sound must be positive")
 
     params = TERMINATION_TO_PARAMS[termination]
-    argument = params.a1 * diameter_ft * frequency_hz / speed_of_sound
+    # AHRI 880 formula: ERL = 10 * log10(1 + (a1 * c / (π * f * D))^a2)
+    # ERL decreases with frequency - high freq sound passes through, low freq reflects back
+    argument = params.a1 * speed_of_sound / (math.pi * frequency_hz * diameter_ft)
     erl = 10.0 * math.log10(1.0 + (argument ** params.a2))
     return float(erl)
 

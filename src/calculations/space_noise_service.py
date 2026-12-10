@@ -3,17 +3,32 @@ Space Noise Service - Handles mechanical background noise calculations for space
 
 This service extracts the calculation logic from Space.calculate_mechanical_background_noise()
 to improve testability and separation of concerns.
+
+Includes:
+- HVAC path noise (duct-borne)
+- Equipment radiated noise (VAVs, AHUs, etc. through ceilings/roofs)
 """
 
 import logging
 import math
 from typing import Dict, List, Optional, Any
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
 
 # Standard octave band frequencies
 STANDARD_BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000]
+
+
+@dataclass
+class RadiatedNoiseContribution:
+    """Single radiated noise contribution from equipment"""
+    component_id: int
+    component_name: str
+    component_type: str
+    placement: str
+    nc_contribution: Optional[float]
+    spectrum: List[float]  # 8-band Lp spectrum
 
 
 @dataclass
@@ -24,6 +39,9 @@ class NoiseCalculationResult:
     paths_analyzed: int
     success: bool
     error: Optional[str] = None
+    # New: radiated noise details
+    radiated_contributions: List[RadiatedNoiseContribution] = field(default_factory=list)
+    radiated_nc_total: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for backward compatibility"""
@@ -35,60 +53,259 @@ class NoiseCalculationResult:
         }
         if self.error:
             result['error'] = self.error
+        # Include radiated noise info
+        if self.radiated_contributions:
+            result['radiated_contributions'] = [
+                {
+                    'component_id': rc.component_id,
+                    'component_name': rc.component_name,
+                    'component_type': rc.component_type,
+                    'placement': rc.placement,
+                    'nc_contribution': rc.nc_contribution,
+                    'spectrum': rc.spectrum,
+                }
+                for rc in self.radiated_contributions
+            ]
+            result['radiated_nc_total'] = self.radiated_nc_total
         return result
 
 
 class SpaceNoiseService:
-    """Service for calculating mechanical background noise in spaces."""
+    """Service for calculating mechanical background noise in spaces.
+
+    Combines:
+    - HVAC path noise (duct-borne from diffusers)
+    - Equipment radiated noise (VAVs, AHUs through ceilings/roofs)
+    """
 
     def __init__(self):
         """Initialize the service with required calculators."""
         from calculations.hvac_path_calculator import HVACPathCalculator
         self.path_calculator = HVACPathCalculator()
+        self._radiated_calculator = None
 
-    def calculate_space_noise(self, space) -> NoiseCalculationResult:
-        """Calculate mechanical background noise from HVAC paths serving a space.
+    @property
+    def radiated_calculator(self):
+        """Lazy-load the radiated noise calculator."""
+        if self._radiated_calculator is None:
+            from calculations.radiated_noise_calculator import RadiatedNoiseCalculator
+            self._radiated_calculator = RadiatedNoiseCalculator()
+        return self._radiated_calculator
+
+    def calculate_space_noise(self, space, include_radiated: bool = True) -> NoiseCalculationResult:
+        """Calculate mechanical background noise from all sources serving a space.
 
         Args:
             space: Space model instance with hvac_paths relationship
+            include_radiated: Whether to include radiated noise from equipment
 
         Returns:
             NoiseCalculationResult with NC rating, spectrum, and analysis details
         """
-        if not space.hvac_paths:
+        total_energy_by_freq = {freq: 0.0 for freq in STANDARD_BANDS}
+        paths_analyzed = 0
+        radiated_contributions = []
+        has_any_source = False
+
+        # 1. Calculate HVAC path (duct-borne) noise
+        if space.hvac_paths:
+            has_any_source = True
+            for path in space.hvac_paths:
+                try:
+                    spectrum = self._calculate_path_spectrum(path)
+                    if spectrum:
+                        self._accumulate_energy(total_energy_by_freq, spectrum)
+                        paths_analyzed += 1
+                except Exception as e:
+                    logger.error(f"Error calculating noise for path {getattr(path, 'id', '?')}: {e}")
+                    continue
+
+        # 2. Calculate radiated noise from equipment
+        if include_radiated:
+            radiated_result = self._calculate_radiated_contributions(space)
+            if radiated_result:
+                has_any_source = True
+                radiated_contributions = radiated_result['contributions']
+                radiated_energy = radiated_result['total_energy']
+
+                # Add radiated energy to total
+                for freq in STANDARD_BANDS:
+                    total_energy_by_freq[freq] += radiated_energy.get(freq, 0.0)
+
+        if not has_any_source:
             return NoiseCalculationResult(
                 nc_rating=None,
                 sound_pressure_levels={},
                 paths_analyzed=0,
                 success=False,
-                error='No HVAC paths found serving this space'
+                error='No HVAC paths or radiated noise sources found serving this space'
             )
-
-        total_energy_by_freq = {freq: 0.0 for freq in STANDARD_BANDS}
-        paths_analyzed = 0
-
-        for path in space.hvac_paths:
-            try:
-                spectrum = self._calculate_path_spectrum(path)
-                if spectrum:
-                    self._accumulate_energy(total_energy_by_freq, spectrum)
-                    paths_analyzed += 1
-            except Exception as e:
-                logger.error(f"Error calculating noise for path {getattr(path, 'id', '?')}: {e}")
-                continue
 
         # Convert energy back to dB SPL
         final_sound_levels = self._energy_to_db(total_energy_by_freq)
 
-        # Calculate NC rating
+        # Calculate combined NC rating
         nc_rating = self._calculate_nc_rating(final_sound_levels)
+
+        # Calculate radiated-only NC for reference
+        radiated_nc = None
+        if radiated_contributions:
+            radiated_only_energy = {freq: 0.0 for freq in STANDARD_BANDS}
+            for contrib in radiated_contributions:
+                self._accumulate_energy(radiated_only_energy, contrib.spectrum)
+            radiated_only_levels = self._energy_to_db(radiated_only_energy)
+            radiated_nc = self._calculate_nc_rating(radiated_only_levels)
 
         return NoiseCalculationResult(
             nc_rating=nc_rating,
             sound_pressure_levels=final_sound_levels,
             paths_analyzed=paths_analyzed,
-            success=True
+            success=True,
+            radiated_contributions=radiated_contributions,
+            radiated_nc_total=radiated_nc,
         )
+
+    def _calculate_radiated_contributions(self, space) -> Optional[Dict[str, Any]]:
+        """Calculate radiated noise contributions from equipment.
+
+        Looks up RadiatedNoisePath records for this space, or calculates
+        on-the-fly if none exist.
+
+        Args:
+            space: Space model instance
+
+        Returns:
+            Dict with 'contributions' list and 'total_energy' dict, or None
+        """
+        from models import get_session
+        from models.radiated_noise import RadiatedNoisePath
+        from models.hvac import HVACComponent
+        from sqlalchemy.orm import joinedload
+
+        contributions = []
+        total_energy = {freq: 0.0 for freq in STANDARD_BANDS}
+
+        session = get_session()
+        try:
+            # First, check for existing RadiatedNoisePath records
+            radiated_paths = session.query(RadiatedNoisePath).options(
+                joinedload(RadiatedNoisePath.hvac_component)
+            ).filter_by(receiver_space_id=space.id).all()
+
+            if radiated_paths:
+                # Use pre-calculated paths
+                for rp in radiated_paths:
+                    spectrum = rp.get_receiver_lp_spectrum()
+                    if not any(v > 0 for v in spectrum):
+                        continue
+
+                    comp = rp.hvac_component
+                    comp_name = comp.name if comp else f"Component {rp.hvac_component_id}"
+                    comp_type = comp.component_type if comp else "unknown"
+
+                    contributions.append(RadiatedNoiseContribution(
+                        component_id=rp.hvac_component_id,
+                        component_name=comp_name,
+                        component_type=comp_type,
+                        placement=rp.resolved_placement or "unknown",
+                        nc_contribution=rp.nc_contribution,
+                        spectrum=spectrum,
+                    ))
+
+                    # Add to total energy
+                    self._accumulate_energy(total_energy, spectrum)
+
+            else:
+                # Calculate on-the-fly for components that affect this space
+                contributions, total_energy = self._calculate_radiated_on_fly(space, session)
+
+        except Exception as e:
+            logger.error(f"Error calculating radiated contributions for space {space.id}: {e}")
+            return None
+        finally:
+            session.close()
+
+        if not contributions:
+            return None
+
+        return {
+            'contributions': contributions,
+            'total_energy': total_energy,
+        }
+
+    def _calculate_radiated_on_fly(self, space, session) -> tuple:
+        """Calculate radiated noise on-the-fly when no RadiatedNoisePath exists.
+
+        Finds HVAC components that serve this space and calculates their
+        radiated noise contribution.
+
+        Args:
+            space: Space model instance
+            session: SQLAlchemy session
+
+        Returns:
+            Tuple of (contributions list, total_energy dict)
+        """
+        from models.hvac import HVACComponent, HVACPath
+        from sqlalchemy.orm import joinedload
+
+        contributions = []
+        total_energy = {freq: 0.0 for freq in STANDARD_BANDS}
+
+        try:
+            # Find paths serving this space
+            paths = session.query(HVACPath).filter_by(target_space_id=space.id).all()
+            if not paths:
+                return contributions, total_energy
+
+            # Collect component IDs from paths
+            component_ids = set()
+            for path in paths:
+                if path.primary_source_id:
+                    component_ids.add(path.primary_source_id)
+
+                # Also check element sequence for VAVs, etc.
+                sequence = path.get_element_sequence()
+                for item in sequence:
+                    if item.get('type') == 'component':
+                        component_ids.add(item.get('id'))
+
+            if not component_ids:
+                return contributions, total_energy
+
+            # Load components that have radiated noise
+            components = session.query(HVACComponent).filter(
+                HVACComponent.id.in_(component_ids)
+            ).all()
+
+            # Calculate radiated noise for each
+            for comp in components:
+                if not comp.has_radiated_noise():
+                    continue
+
+                result = self.radiated_calculator.calculate_radiated_noise(comp, space)
+                if result.get('error'):
+                    continue
+
+                spectrum = result.get('receiver_lp_spectrum', [0.0] * 8)
+                if not any(v > 0 for v in spectrum):
+                    continue
+
+                contributions.append(RadiatedNoiseContribution(
+                    component_id=comp.id,
+                    component_name=comp.name or f"Component {comp.id}",
+                    component_type=comp.component_type or "unknown",
+                    placement=result.get('placement', 'unknown'),
+                    nc_contribution=result.get('nc_contribution'),
+                    spectrum=spectrum,
+                ))
+
+                self._accumulate_energy(total_energy, spectrum)
+
+        except Exception as e:
+            logger.error(f"Error in on-the-fly radiated calculation: {e}")
+
+        return contributions, total_energy
 
     def _calculate_path_spectrum(self, path) -> Optional[List[float]]:
         """Calculate the octave band spectrum for a single HVAC path.

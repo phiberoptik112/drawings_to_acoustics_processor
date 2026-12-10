@@ -123,7 +123,24 @@ class Space(Base):
     # HVAC noise
     target_nc = Column(Float)     # Target NC rating for this space
     calculated_nc = Column(Float)  # Calculated NC rating
-    
+
+    # Ceiling assembly for radiated noise calculations (per-space definition)
+    # Options: 'mineral_fiber_lay_in', 'glass_fiber_lay_in', 'gypsum_board',
+    #          'exposed_structure', 'roof_deck', 'custom'
+    ceiling_assembly_type = Column(String(50), default='mineral_fiber_lay_in')
+
+    # Custom ceiling attenuation values (dB) - used when ceiling_assembly_type='custom'
+    # 6 octave bands: 125, 250, 500, 1000, 2000, 4000 Hz
+    ceiling_attn_125 = Column(Float)
+    ceiling_attn_250 = Column(Float)
+    ceiling_attn_500 = Column(Float)
+    ceiling_attn_1000 = Column(Float)
+    ceiling_attn_2000 = Column(Float)
+    ceiling_attn_4000 = Column(Float)
+
+    # For rooftop units: roof assembly STC rating (used when ceiling_assembly_type='roof_deck')
+    roof_assembly_stc = Column(Integer)
+
     created_date = Column(DateTime, default=datetime.utcnow)
     modified_date = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
@@ -148,6 +165,12 @@ class Space(Base):
     partitions = relationship("SpacePartition", back_populates="space",
                              foreign_keys="SpacePartition.space_id",
                              cascade="all, delete-orphan")
+
+    # Radiated noise paths affecting this space
+    radiated_noise_paths = relationship("RadiatedNoisePath", back_populates="receiver_space",
+                                        cascade="all, delete-orphan")
+    breakout_noise_paths = relationship("BreakoutNoisePath", back_populates="receiver_space",
+                                        cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<Space(id={self.id}, name='{self.name}', project_id={self.project_id})>"
@@ -427,6 +450,50 @@ class Space(Base):
     def get_hvac_paths(self):
         """Get all HVAC paths that serve this space"""
         return [path for path in self.hvac_paths]
+
+    def get_ceiling_attenuation(self):
+        """Get ceiling attenuation values for radiated noise calculations.
+
+        Returns a list of 6 dB values for octave bands [125, 250, 500, 1000, 2000, 4000] Hz.
+        Uses AHRI 885 Appendix E data for standard ceiling types, or custom values if defined.
+        """
+        # AHRI 885 Appendix E ceiling attenuation (dB) [125, 250, 500, 1k, 2k, 4k Hz]
+        CEILING_ATTENUATION = {
+            'mineral_fiber_lay_in': [18, 19, 20, 26, 31, 36],
+            'glass_fiber_lay_in': [16, 17, 18, 24, 29, 34],
+            'gypsum_board': [22, 24, 26, 30, 35, 40],
+            'exposed_structure': [0, 0, 0, 0, 0, 0],
+            'roof_deck': None,  # Use STC-to-TL conversion
+        }
+
+        ceiling_type = self.ceiling_assembly_type or 'mineral_fiber_lay_in'
+
+        if ceiling_type == 'custom':
+            # Use user-defined custom attenuation values
+            return [
+                self.ceiling_attn_125 or 0.0,
+                self.ceiling_attn_250 or 0.0,
+                self.ceiling_attn_500 or 0.0,
+                self.ceiling_attn_1000 or 0.0,
+                self.ceiling_attn_2000 or 0.0,
+                self.ceiling_attn_4000 or 0.0,
+            ]
+        elif ceiling_type == 'roof_deck':
+            # Return None to signal that STC-to-TL conversion is needed
+            return None
+        elif ceiling_type in CEILING_ATTENUATION:
+            return CEILING_ATTENUATION[ceiling_type]
+        else:
+            # Fallback to mineral fiber
+            return CEILING_ATTENUATION['mineral_fiber_lay_in']
+
+    def is_exposed_ceiling(self):
+        """Check if the space has an exposed structure ceiling (no acoustic attenuation)."""
+        return self.ceiling_assembly_type == 'exposed_structure'
+
+    def is_roof_deck_ceiling(self):
+        """Check if the space is below a roof deck (for rooftop unit calculations)."""
+        return self.ceiling_assembly_type == 'roof_deck'
     
     def calculate_mechanical_background_noise(self):
         """Calculate mechanical background noise from HVAC paths serving this space.
@@ -523,6 +590,16 @@ class Space(Base):
             'wall_materials': wall_materials,
             'floor_materials': floor_materials,
             'calculated_nc': self.calculated_nc,
+            # Ceiling assembly for radiated noise
+            'ceiling_assembly_type': self.ceiling_assembly_type,
+            'ceiling_attn_125': self.ceiling_attn_125,
+            'ceiling_attn_250': self.ceiling_attn_250,
+            'ceiling_attn_500': self.ceiling_attn_500,
+            'ceiling_attn_1000': self.ceiling_attn_1000,
+            'ceiling_attn_2000': self.ceiling_attn_2000,
+            'ceiling_attn_4000': self.ceiling_attn_4000,
+            'roof_assembly_stc': self.roof_assembly_stc,
+            'ceiling_attenuation': self.get_ceiling_attenuation(),
             # Mechanical background noise
             'mechanical_noise_status': noise_status,
             'mechanical_nc_rating': noise_status.get('nc_rating'),

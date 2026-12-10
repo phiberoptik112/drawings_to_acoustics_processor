@@ -960,3 +960,146 @@ class AdjacencyEngine:
     def invalidate(self, drawing_id: int, page_number: int) -> None:
         """Remove cached results for a page."""
         self._cache.pop((drawing_id, page_number), None)
+
+    def generate_radiated_paths(self, drawing_id: int, page_number: int) -> List['RadiatedNoisePath']:
+        """
+        Generate RadiatedNoisePath records for equipment with radiated noise.
+
+        For each HVACComponent on the page that has radiated noise capability:
+        1. Find the target space from connected HVAC paths
+        2. Create RadiatedNoisePath with auto-inferred placement
+        3. Calculate radiated noise contribution
+
+        Args:
+            drawing_id: Drawing ID to analyze
+            page_number: Page number within the drawing
+
+        Returns:
+            List of RadiatedNoisePath objects (not yet committed to database)
+        """
+        from models import get_session
+        from models.hvac import HVACComponent, HVACPath
+        from models.space import Space
+        from models.radiated_noise import RadiatedNoisePath
+        from .radiated_noise_calculator import RadiatedNoiseCalculator
+        from datetime import datetime
+
+        radiated_paths = []
+        session = get_session()
+
+        try:
+            calculator = RadiatedNoiseCalculator()
+
+            # Load components on this page that may have radiated noise
+            components = session.query(HVACComponent).filter_by(
+                drawing_id=drawing_id,
+                page_number=page_number
+            ).all()
+
+            # Filter to components that produce radiated noise
+            noise_components = [c for c in components if c.has_radiated_noise()]
+
+            if not noise_components:
+                return radiated_paths
+
+            # Load all HVAC paths for this project to find target spaces
+            project_id = noise_components[0].project_id
+            paths = session.query(HVACPath).filter_by(project_id=project_id).all()
+
+            # Build mapping of component_id -> target spaces from paths
+            component_to_spaces: Dict[int, List[Space]] = {}
+            for path in paths:
+                if not path.target_space_id:
+                    continue
+
+                target_space = session.query(Space).filter_by(id=path.target_space_id).first()
+                if not target_space:
+                    continue
+
+                # Get all components in this path's element sequence
+                sequence = path.get_element_sequence()
+                for item in sequence:
+                    if item.get('type') == 'component':
+                        comp_id = item.get('id')
+                        if comp_id:
+                            component_to_spaces.setdefault(comp_id, []).append(target_space)
+
+            # Also check primary_source_id on paths
+            for path in paths:
+                if path.primary_source_id and path.target_space_id:
+                    target_space = session.query(Space).filter_by(id=path.target_space_id).first()
+                    if target_space:
+                        component_to_spaces.setdefault(path.primary_source_id, []).append(target_space)
+
+            # Generate RadiatedNoisePath for each component-space pair
+            for component in noise_components:
+                target_spaces = component_to_spaces.get(component.id, [])
+
+                # Remove duplicates by space ID
+                seen_space_ids = set()
+                unique_spaces = []
+                for space in target_spaces:
+                    if space.id not in seen_space_ids:
+                        seen_space_ids.add(space.id)
+                        unique_spaces.append(space)
+
+                for target_space in unique_spaces:
+                    # Calculate radiated noise
+                    result = calculator.calculate_radiated_noise(component, target_space)
+
+                    if result.get('error'):
+                        logger.warning(
+                            f"Radiated noise calculation error for component {component.id} "
+                            f"to space {target_space.id}: {result.get('error')}"
+                        )
+                        continue
+
+                    # Create RadiatedNoisePath record
+                    radiated_path = RadiatedNoisePath(
+                        hvac_component_id=component.id,
+                        receiver_space_id=target_space.id,
+                        resolved_placement=result.get('placement'),
+                        distance_ft=component.distance_to_receiver_ft or 5.0,
+                        nc_contribution=result.get('nc_contribution'),
+                        dba_contribution=result.get('dba_contribution'),
+                        calculated_date=datetime.utcnow(),
+                        calculation_notes=None,
+                    )
+
+                    # Store spectra as JSON
+                    radiated_path.set_source_lw_spectrum(result.get('source_lw_spectrum', []))
+                    radiated_path.set_transmitted_lw_spectrum(result.get('transmitted_lw_spectrum', []))
+                    radiated_path.set_receiver_lp_spectrum(result.get('receiver_lp_spectrum', []))
+
+                    radiated_paths.append(radiated_path)
+
+        except Exception as e:
+            logger.error(f"Error generating radiated noise paths: {e}", exc_info=True)
+        finally:
+            session.close()
+
+        return radiated_paths
+
+    def save_radiated_paths(self, radiated_paths: List['RadiatedNoisePath']) -> None:
+        """
+        Save RadiatedNoisePath records to the database.
+
+        Args:
+            radiated_paths: List of RadiatedNoisePath objects to save
+        """
+        from models import get_session
+
+        if not radiated_paths:
+            return
+
+        session = get_session()
+        try:
+            for path in radiated_paths:
+                session.add(path)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Error saving radiated noise paths: {e}", exc_info=True)
+            raise
+        finally:
+            session.close()

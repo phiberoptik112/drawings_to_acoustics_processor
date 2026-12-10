@@ -170,6 +170,48 @@ class HVACComponentDialog(QDialog):
         acoustic_group.setLayout(acoustic_layout)
         layout.addWidget(acoustic_group)
 
+        # Placement Context for radiated noise (only shown for equipment types)
+        self.placement_group = QGroupBox("Radiated Noise Placement")
+        placement_layout = QFormLayout()
+
+        self.placement_combo = QComboBox()
+        self.placement_combo.addItem("Auto-detect from receiver space", "auto")
+        self.placement_combo.addItem("Above suspended ceiling", "above_ceiling")
+        self.placement_combo.addItem("In plenum space", "in_plenum")
+        self.placement_combo.addItem("Exposed in space", "exposed_in_space")
+        self.placement_combo.addItem("Rooftop (above roof deck)", "rooftop")
+        self.placement_combo.currentIndexChanged.connect(self._on_placement_changed)
+        placement_layout.addRow("Equipment Placement:", self.placement_combo)
+
+        self.placement_override_cb = QCheckBox("Override auto-detection")
+        self.placement_override_cb.setToolTip(
+            "When checked, the selected placement context will be used for all\n"
+            "radiated noise calculations instead of auto-detecting from receiver space."
+        )
+        self.placement_override_cb.toggled.connect(self._on_placement_override_toggled)
+        placement_layout.addRow("", self.placement_override_cb)
+
+        self.distance_to_receiver_spin = QDoubleSpinBox()
+        self.distance_to_receiver_spin.setRange(1, 100)
+        self.distance_to_receiver_spin.setValue(5.0)
+        self.distance_to_receiver_spin.setSuffix(" ft")
+        self.distance_to_receiver_spin.setToolTip("Distance from equipment/ceiling to receiver point")
+        placement_layout.addRow("Distance to Receiver:", self.distance_to_receiver_spin)
+
+        self.height_above_roof_spin = QDoubleSpinBox()
+        self.height_above_roof_spin.setRange(0, 50)
+        self.height_above_roof_spin.setValue(10.0)
+        self.height_above_roof_spin.setSuffix(" ft")
+        self.height_above_roof_spin.setToolTip("Height of rooftop unit above roof deck")
+        self.height_above_roof_spin.setVisible(False)
+        self.height_above_roof_label = QLabel("Height Above Roof:")
+        self.height_above_roof_label.setVisible(False)
+        placement_layout.addRow(self.height_above_roof_label, self.height_above_roof_spin)
+
+        self.placement_group.setLayout(placement_layout)
+        layout.addWidget(self.placement_group)
+        self.placement_group.setVisible(False)  # Hidden by default, shown for equipment types
+
         # Silencer Properties (only shown for silencer component types)
         self.silencer_group = QGroupBox("Silencer Product Selection")
         silencer_layout = QFormLayout()
@@ -615,6 +657,13 @@ class HVACComponentDialog(QDialog):
         # Show custom type label only when type is custom
         show_custom = (ctype == 'custom')
         self.custom_label_row_widget.setVisible(show_custom)
+
+        # Show placement context for equipment types that produce radiated noise
+        # (VAVs, AHUs, FCUs, RTUs, etc. - not passive components like ducts, elbows)
+        equipment_types = {'vav', 'ahu', 'fcu', 'rtu', 'fan', 'air_handler',
+                          'rooftop_unit', 'unit_ventilator', 'custom'}
+        show_placement = any(et in ctype for et in equipment_types) or ctype in equipment_types
+        self.placement_group.setVisible(show_placement)
     
     def _update_main_duct_shape_visibility(self, shape: str):
         """Show width/height for rectangular, diameter for circular (main duct)."""
@@ -644,6 +693,21 @@ class HVACComponentDialog(QDialog):
         else:
             self.noise_spin.setEnabled(True)
             self.cfm_spin.setEnabled(True)
+
+    def _on_placement_changed(self, index):
+        """Handle placement context combo change"""
+        placement = self.placement_combo.currentData()
+        # Show height above roof only for rooftop placement
+        is_rooftop = (placement == 'rooftop')
+        self.height_above_roof_spin.setVisible(is_rooftop)
+        self.height_above_roof_label.setVisible(is_rooftop)
+
+    def _on_placement_override_toggled(self, checked):
+        """Handle placement override checkbox toggle"""
+        # Enable/disable the placement combo based on override state
+        # When auto is selected without override, the placement combo shows 'auto'
+        # but actual placement is determined at calculation time
+        self.placement_combo.setEnabled(checked or self.placement_combo.currentData() == 'auto')
 
     def _find_path_id_for_component(self, component_id: int) -> Optional[int]:
         """Return the HVACPath id that contains this component, or None."""
@@ -982,6 +1046,30 @@ class HVACComponentDialog(QDialog):
         except Exception as e:
             print(f"DEBUG: Failed to load silencer product: {e}")
 
+        # Load placement context for radiated noise
+        try:
+            placement = getattr(self.component, 'placement_context', None) or 'auto'
+            placement_override = getattr(self.component, 'placement_override', False)
+            distance_to_receiver = getattr(self.component, 'distance_to_receiver_ft', None) or 5.0
+            height_above_roof = getattr(self.component, 'height_above_roof_ft', None) or 10.0
+
+            # Set placement combo
+            if placement and placement != 'auto':
+                idx = self.placement_combo.findData(placement)
+                if idx >= 0:
+                    self.placement_combo.setCurrentIndex(idx)
+            else:
+                self.placement_combo.setCurrentIndex(0)  # 'auto'
+
+            self.placement_override_cb.setChecked(placement_override)
+            self.distance_to_receiver_spin.setValue(distance_to_receiver)
+            self.height_above_roof_spin.setValue(height_above_roof)
+
+            # Update visibility of rooftop height field
+            self._on_placement_changed(self.placement_combo.currentIndex())
+        except Exception as e:
+            print(f"DEBUG: Failed to load placement context: {e}")
+
     def save_component(self):
         """Save the HVAC component using standardized session management"""
         # Validate inputs first
@@ -1142,6 +1230,21 @@ class HVACComponentDialog(QDialog):
         except Exception as e:
             print(f"DEBUG_COMPONENT_SAVE:   Error saving silencer product: {e}")
 
+        # Save placement context for radiated noise
+        try:
+            placement = self.placement_combo.currentData()
+            if placement == 'auto':
+                component.placement_context = None
+            else:
+                component.placement_context = placement
+            component.placement_override = self.placement_override_cb.isChecked()
+            component.distance_to_receiver_ft = self.distance_to_receiver_spin.value()
+            component.height_above_roof_ft = self.height_above_roof_spin.value()
+            print(f"DEBUG_COMPONENT_SAVE:   Placement context: {component.placement_context}, "
+                  f"override={component.placement_override}, dist={component.distance_to_receiver_ft}")
+        except Exception as e:
+            print(f"DEBUG_COMPONENT_SAVE:   Error saving placement context: {e}")
+
         # Handle mechanical unit association propagation
         self.update_mechanical_unit_associations(component, session)
     
@@ -1167,6 +1270,13 @@ class HVACComponentDialog(QDialog):
         # x_position/y_position are already in base-zoom pixels (= PDF points)
         x_pos = self.x_spin.value()
         y_pos = self.y_spin.value()
+
+        # Prepare placement context for radiated noise
+        placement = self.placement_combo.currentData()
+        placement_context = None if placement == 'auto' else placement
+        placement_override = self.placement_override_cb.isChecked()
+        distance_to_receiver = self.distance_to_receiver_spin.value()
+        height_above_roof = self.height_above_roof_spin.value()
 
         return HVACComponent(
             project_id=self.project_id,
@@ -1197,7 +1307,11 @@ class HVACComponentDialog(QDialog):
             vane_chord_length=vane_chord,
             num_vanes=num_vanes,
             lining_thickness=lining_thickness,
-            selected_product_id=silencer_product_id
+            selected_product_id=silencer_product_id,
+            placement_context=placement_context,
+            placement_override=placement_override,
+            distance_to_receiver_ft=distance_to_receiver,
+            height_above_roof_ft=height_above_roof
         )
     
     def update_mechanical_unit_associations(self, component, session):

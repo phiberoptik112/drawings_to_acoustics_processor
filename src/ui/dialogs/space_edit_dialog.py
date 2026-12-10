@@ -672,7 +672,100 @@ class SpaceEditDialog(HelpMixin, QDialog):
         
         geometry_group.setLayout(geometry_layout)
         layout.addWidget(geometry_group)
-        
+
+        # Ceiling Assembly for radiated noise
+        ceiling_group = QGroupBox("Ceiling Assembly (Radiated Noise)")
+        ceiling_layout = QFormLayout()
+
+        # Ceiling assembly type dropdown
+        self.ceiling_type_combo = QComboBox()
+        self.ceiling_type_combo.addItem("Mineral Fiber Lay-in", "mineral_fiber_lay_in")
+        self.ceiling_type_combo.addItem("Glass Fiber Lay-in", "glass_fiber_lay_in")
+        self.ceiling_type_combo.addItem("Gypsum Board", "gypsum_board")
+        self.ceiling_type_combo.addItem("Exposed Structure", "exposed_structure")
+        self.ceiling_type_combo.addItem("Roof Deck (for rooftop units)", "roof_deck")
+        self.ceiling_type_combo.addItem("Custom Values", "custom")
+        self.ceiling_type_combo.currentIndexChanged.connect(self._on_ceiling_type_changed)
+        ceiling_layout.addRow("Ceiling Type:", self.ceiling_type_combo)
+
+        # Custom ceiling attenuation values (hidden by default)
+        self.custom_ceiling_widget = QWidget()
+        custom_layout = QGridLayout()
+        custom_layout.setContentsMargins(0, 0, 0, 0)
+
+        # Labels for frequencies
+        custom_layout.addWidget(QLabel("125 Hz:"), 0, 0)
+        custom_layout.addWidget(QLabel("250 Hz:"), 0, 2)
+        custom_layout.addWidget(QLabel("500 Hz:"), 1, 0)
+        custom_layout.addWidget(QLabel("1000 Hz:"), 1, 2)
+        custom_layout.addWidget(QLabel("2000 Hz:"), 2, 0)
+        custom_layout.addWidget(QLabel("4000 Hz:"), 2, 2)
+
+        # Spin boxes for custom attenuation values
+        self.ceiling_attn_125 = QDoubleSpinBox()
+        self.ceiling_attn_125.setRange(0, 60)
+        self.ceiling_attn_125.setSuffix(" dB")
+        self.ceiling_attn_125.setValue(18)
+        custom_layout.addWidget(self.ceiling_attn_125, 0, 1)
+
+        self.ceiling_attn_250 = QDoubleSpinBox()
+        self.ceiling_attn_250.setRange(0, 60)
+        self.ceiling_attn_250.setSuffix(" dB")
+        self.ceiling_attn_250.setValue(19)
+        custom_layout.addWidget(self.ceiling_attn_250, 0, 3)
+
+        self.ceiling_attn_500 = QDoubleSpinBox()
+        self.ceiling_attn_500.setRange(0, 60)
+        self.ceiling_attn_500.setSuffix(" dB")
+        self.ceiling_attn_500.setValue(20)
+        custom_layout.addWidget(self.ceiling_attn_500, 1, 1)
+
+        self.ceiling_attn_1000 = QDoubleSpinBox()
+        self.ceiling_attn_1000.setRange(0, 60)
+        self.ceiling_attn_1000.setSuffix(" dB")
+        self.ceiling_attn_1000.setValue(26)
+        custom_layout.addWidget(self.ceiling_attn_1000, 1, 3)
+
+        self.ceiling_attn_2000 = QDoubleSpinBox()
+        self.ceiling_attn_2000.setRange(0, 60)
+        self.ceiling_attn_2000.setSuffix(" dB")
+        self.ceiling_attn_2000.setValue(31)
+        custom_layout.addWidget(self.ceiling_attn_2000, 2, 1)
+
+        self.ceiling_attn_4000 = QDoubleSpinBox()
+        self.ceiling_attn_4000.setRange(0, 60)
+        self.ceiling_attn_4000.setSuffix(" dB")
+        self.ceiling_attn_4000.setValue(36)
+        custom_layout.addWidget(self.ceiling_attn_4000, 2, 3)
+
+        self.custom_ceiling_widget.setLayout(custom_layout)
+        self.custom_ceiling_widget.setVisible(False)
+        ceiling_layout.addRow("", self.custom_ceiling_widget)
+
+        # Roof assembly STC (for rooftop units, hidden by default)
+        self.roof_stc_widget = QWidget()
+        roof_stc_layout = QHBoxLayout()
+        roof_stc_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.roof_stc_spin = QDoubleSpinBox()
+        self.roof_stc_spin.setRange(20, 70)
+        self.roof_stc_spin.setDecimals(0)
+        self.roof_stc_spin.setValue(35)
+        self.roof_stc_spin.setSuffix(" STC")
+        roof_stc_layout.addWidget(self.roof_stc_spin)
+
+        roof_stc_help = QLabel("(Sound Transmission Class of roof assembly)")
+        roof_stc_help.setStyleSheet("color: #7f8c8d; font-size: 10px;")
+        roof_stc_layout.addWidget(roof_stc_help)
+        roof_stc_layout.addStretch()
+
+        self.roof_stc_widget.setLayout(roof_stc_layout)
+        self.roof_stc_widget.setVisible(False)
+        ceiling_layout.addRow("Roof STC:", self.roof_stc_widget)
+
+        ceiling_group.setLayout(ceiling_layout)
+        layout.addWidget(ceiling_group)
+
         # Acoustic targets
         acoustic_group = QGroupBox("Acoustic Targets")
         acoustic_layout = QFormLayout()
@@ -1847,7 +1940,30 @@ class SpaceEditDialog(HelpMixin, QDialog):
                 self.space_type_combo.setCurrentIndex(index)
             else:
                 self.space_type_combo.setCurrentText(space_type)
-        
+
+        # Load ceiling assembly properties for radiated noise
+        if hasattr(self, 'ceiling_type_combo'):
+            ceiling_type = getattr(self.space, 'ceiling_assembly_type', None) or 'mineral_fiber_lay_in'
+            index = self.ceiling_type_combo.findData(ceiling_type)
+            if index >= 0:
+                self.ceiling_type_combo.setCurrentIndex(index)
+            # Update visibility of custom/roof widgets
+            self._on_ceiling_type_changed(index)
+
+            # Load custom ceiling attenuation values if applicable
+            if ceiling_type == 'custom':
+                self.ceiling_attn_125.setValue(getattr(self.space, 'ceiling_attn_125', None) or 18)
+                self.ceiling_attn_250.setValue(getattr(self.space, 'ceiling_attn_250', None) or 19)
+                self.ceiling_attn_500.setValue(getattr(self.space, 'ceiling_attn_500', None) or 20)
+                self.ceiling_attn_1000.setValue(getattr(self.space, 'ceiling_attn_1000', None) or 26)
+                self.ceiling_attn_2000.setValue(getattr(self.space, 'ceiling_attn_2000', None) or 31)
+                self.ceiling_attn_4000.setValue(getattr(self.space, 'ceiling_attn_4000', None) or 36)
+
+            # Load roof STC if applicable
+            if ceiling_type == 'roof_deck':
+                roof_stc = getattr(self.space, 'roof_assembly_stc', None) or 35
+                self.roof_stc_spin.setValue(roof_stc)
+
         # Calculate initial volume
         self.calculate_volume()
         self.update_calculations_preview()
@@ -2057,7 +2173,17 @@ class SpaceEditDialog(HelpMixin, QDialog):
             self.update_calculations_preview()
         else:
             self.volume_label.setText("Not calculated")
-            
+
+    def _on_ceiling_type_changed(self, index):
+        """Handle ceiling type combo box change"""
+        ceiling_type = self.ceiling_type_combo.currentData()
+
+        # Show/hide custom ceiling attenuation widget
+        self.custom_ceiling_widget.setVisible(ceiling_type == 'custom')
+
+        # Show/hide roof STC widget
+        self.roof_stc_widget.setVisible(ceiling_type == 'roof_deck')
+
     def update_calculations_preview(self):
         """Update the calculations preview in the calculations tab"""
         floor_area = self.area_spin.value()
@@ -2281,7 +2407,35 @@ class SpaceEditDialog(HelpMixin, QDialog):
             space.location_in_project = self.location_combo.currentText().strip() or None
         if hasattr(self, 'space_type_combo'):
             space.space_type = self.space_type_combo.currentText().strip() or None
-        
+
+        # Save ceiling assembly properties for radiated noise
+        if hasattr(self, 'ceiling_type_combo'):
+            ceiling_type = self.ceiling_type_combo.currentData()
+            space.ceiling_assembly_type = ceiling_type
+
+            # Save custom ceiling attenuation values
+            if ceiling_type == 'custom':
+                space.ceiling_attn_125 = self.ceiling_attn_125.value()
+                space.ceiling_attn_250 = self.ceiling_attn_250.value()
+                space.ceiling_attn_500 = self.ceiling_attn_500.value()
+                space.ceiling_attn_1000 = self.ceiling_attn_1000.value()
+                space.ceiling_attn_2000 = self.ceiling_attn_2000.value()
+                space.ceiling_attn_4000 = self.ceiling_attn_4000.value()
+            else:
+                # Clear custom values when not using custom type
+                space.ceiling_attn_125 = None
+                space.ceiling_attn_250 = None
+                space.ceiling_attn_500 = None
+                space.ceiling_attn_1000 = None
+                space.ceiling_attn_2000 = None
+                space.ceiling_attn_4000 = None
+
+            # Save roof STC if using roof deck type
+            if ceiling_type == 'roof_deck':
+                space.roof_assembly_stc = int(self.roof_stc_spin.value())
+            else:
+                space.roof_assembly_stc = None
+
         # Store multiple materials using new system
         space.set_surface_materials(SurfaceType.CEILING, ceiling_materials, session)
         space.set_surface_materials(SurfaceType.WALL, wall_materials, session)

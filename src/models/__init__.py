@@ -20,6 +20,7 @@ from .material_schedule import MaterialSchedule
 from .drawing_location import DrawingLocation, LocationType
 from .partition import PartitionType, PartitionScheduleDocument, SpacePartition
 from .wall_type import WallType
+from .radiated_noise import RadiatedNoisePath, BreakoutNoisePath
 
 __all__ = [
 	'Base',
@@ -59,5 +60,7 @@ __all__ = [
 	'PartitionType',
 	'PartitionScheduleDocument',
 	'SpacePartition',
-	'WallType'
+	'WallType',
+	'RadiatedNoisePath',
+	'BreakoutNoisePath'
 ]

@@ -69,6 +69,20 @@ class HVACComponent(Base):
     position_on_path = Column(Float)  # 0.0-1.0 normalized position for straight silencers
     elbow_component_id = Column(Integer, ForeignKey('hvac_components.id'))  # For elbow silencers
 
+    # Equipment placement context for radiated noise calculations
+    # Options: 'above_ceiling', 'in_plenum', 'exposed_in_space', 'rooftop'
+    # NULL = auto-infer from target space's ceiling_assembly_type
+    placement_context = Column(String(50))
+
+    # If True, use placement_context value instead of auto-inference from space
+    placement_override = Column(Boolean, default=False)
+
+    # Distance from equipment to receiver point (feet) - for exposed/plenum placements
+    distance_to_receiver_ft = Column(Float)
+
+    # For rooftop units: height above roof deck (feet)
+    height_above_roof_ft = Column(Float)
+
     # PDF-native coordinates (zoom-independent, 1pt = 1/72 inch)
     pdf_x = Column(Float)
     pdf_y = Column(Float)
@@ -89,7 +103,50 @@ class HVACComponent(Base):
     
     def __repr__(self):
         return f"<HVACComponent(id={self.id}, name='{self.name}', type='{self.component_type}')>"
-    
+
+    def get_resolved_placement(self, target_space=None):
+        """Resolve the equipment placement context for radiated noise calculations.
+
+        If placement_override is True, returns the explicit placement_context.
+        Otherwise, auto-infers from the target space's ceiling assembly type.
+
+        Args:
+            target_space: Optional Space object to infer placement from.
+                         If None, returns placement_context or 'above_ceiling' default.
+
+        Returns:
+            str: One of 'above_ceiling', 'in_plenum', 'exposed_in_space', 'rooftop'
+        """
+        # If override is set, use explicit placement context
+        if self.placement_override and self.placement_context:
+            return self.placement_context
+
+        # If no target space provided, return explicit context or default
+        if target_space is None:
+            return self.placement_context or 'above_ceiling'
+
+        # Auto-infer from space's ceiling assembly type
+        ceiling_type = getattr(target_space, 'ceiling_assembly_type', None) or 'mineral_fiber_lay_in'
+
+        if ceiling_type == 'exposed_structure':
+            return 'exposed_in_space'
+        elif ceiling_type == 'roof_deck':
+            return 'rooftop'
+        else:
+            # For lay-in ceilings (mineral fiber, glass fiber, gypsum, custom)
+            return 'above_ceiling'
+
+    def has_radiated_noise(self):
+        """Check if this component type typically produces radiated noise.
+
+        Returns True for equipment types that radiate noise through ceilings/structures.
+        """
+        # Component types that typically produce radiated noise
+        radiated_noise_types = {
+            'ahu', 'vav', 'fan', 'coil', 'damper', 'custom'
+        }
+        return self.component_type in radiated_noise_types
+
     def to_dict(self):
         """Convert component to dictionary for JSON serialization"""
         return {
@@ -129,6 +186,10 @@ class HVACComponent(Base):
             'selected_product_id': self.selected_product_id,
             'position_on_path': self.position_on_path,
             'elbow_component_id': self.elbow_component_id,
+            'placement_context': self.placement_context,
+            'placement_override': self.placement_override,
+            'distance_to_receiver_ft': self.distance_to_receiver_ft,
+            'height_above_roof_ft': self.height_above_roof_ft,
             'created_date': self.created_date.isoformat() if self.created_date else None,
         }
 
