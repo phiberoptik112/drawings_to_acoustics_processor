@@ -760,6 +760,9 @@ class DrawingOverlay(QWidget):
                     pen.setWidth(3)
                     painter.setPen(pen)
                     for seg in mapping.get('segments', []):
+                        seg_page = seg.get('page_number')
+                        if seg_page is not None and seg_page != self.current_page:
+                            continue
                         painter.drawLine(int(seg.get('start_x', 0)), int(seg.get('start_y', 0)), int(seg.get('end_x', 0)), int(seg.get('end_y', 0)))
                     # Do not draw components here to avoid intercepting double-click hit tests visually
                 except Exception:

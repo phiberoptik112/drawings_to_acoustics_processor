@@ -257,7 +257,16 @@ class DrawingElementManager:
 						# Skip measurements if they're temporary
 						if element_type == 'measurements' and not element_data.get('persistent', True):
 							continue
-							
+
+						# The overlay can hold elements that belong to another page
+						# (hidden at draw time, e.g. path segments reconstructed from
+						# the DB). Writing them here would stamp a permanent copy of
+						# them onto this page, which is how paths used to spread to
+						# every page the user flipped through.
+						elem_page = element_data.get('page_number')
+						if elem_page is not None and elem_page != page_number:
+							continue
+
 						# Create drawing element
 						drawing_element = DrawingElement.from_overlay_data(
 							drawing_id, project_id, element_data, page_number

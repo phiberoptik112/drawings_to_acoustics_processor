@@ -4550,7 +4550,17 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     if current_drawing_id:
                         if from_comp.drawing_id != current_drawing_id or to_comp.drawing_id != current_drawing_id:
                             continue
-                    
+
+                    # Skip segments whose endpoints live on another page. The two
+                    # DrawingElement-based checks below are skipped when this page
+                    # has no rows for the path (the usual case off its own page),
+                    # so this check must not depend on them.
+                    from_page = getattr(from_comp, 'page_number', None)
+                    to_page = getattr(to_comp, 'page_number', None)
+                    if ((from_page is not None and from_page != current_page) or
+                            (to_page is not None and to_page != current_page)):
+                        continue
+
                     # CRITICAL: If we have DrawingElement records for some components but NOT for
                     # the segment endpoints, skip this segment - it belongs to a different page
                     if components_on_current_page:
