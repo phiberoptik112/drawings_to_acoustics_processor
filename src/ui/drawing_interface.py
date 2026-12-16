@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                              QListWidget, QListWidgetItem, QMessageBox, QFileDialog, QSplitter,
                              QFrame, QSpinBox, QDialog, QCheckBox)
 from PySide6.QtCore import Qt, QSize, Signal, QTimer
-from PySide6.QtGui import QIcon, QFont, QAction
+from PySide6.QtGui import QIcon, QFont, QAction, QActionGroup
 
 from models import get_session, Drawing, Project, Space, RoomBoundary, DrawingElementManager
 from drawing import PDFViewer, DrawingOverlay, ScaleManager, ToolType
@@ -26,6 +26,23 @@ from calculations import RT60Calculator, NoiseCalculator, HVACPathCalculator
 from help import HelpMixin
 from utils.settings_manager import get_settings_manager
 from ui.widgets.path_analysis_panel import PathAnalysisPanel
+
+
+# Display name, on-canvas hint and badge colour for each drawing tool
+TOOL_DISPLAY = {
+    ToolType.SELECT: ("Select / Edit",
+                      "Click to select \u00b7 drag to move \u00b7 double-click to edit \u00b7 drag empty space to box-select",
+                      "#455A64"),
+    ToolType.RECTANGLE: ("Rectangle (Space)", "Drag to outline a room", "#1565C0"),
+    ToolType.POLYGON: ("Polygon (Space)",
+                       "Click each corner \u00b7 click the first point or double-click to close \u00b7 Esc cancels",
+                       "#1565C0"),
+    ToolType.COMPONENT: ("Component", "Click to place \u00b7 change the type in the left panel", "#E65100"),
+    ToolType.SEGMENT: ("Duct Segment",
+                       "Press on a component and drag to another \u00b7 green = will connect, red = loose end",
+                       "#2E7D32"),
+    ToolType.MEASURE: ("Measure", "Drag between two points", "#AD1457"),
+}
 
 
 class DrawingInterface(HelpMixin, QMainWindow):
@@ -152,6 +169,9 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Create status bar
         self.status_bar = self.statusBar()
         self.update_status_bar()
+
+        # Open in Select mode so a stray drag never starts drawing a room
+        self.set_drawing_tool(ToolType.SELECT)
         
     def create_menu_bar(self):
         """Create the menu bar"""
@@ -191,7 +211,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         tools_menu.addAction('📏 Calibrate Scale...', self.calibrate_scale)
         tools_menu.addAction('Set Scale from Ratio...', self.set_scale)
         tools_menu.addSeparator()
-        tools_menu.addAction('Create HVAC Path', self.create_hvac_path_from_drawing)
+        tools_menu.addAction('Create Path from All Elements...', self.create_hvac_path_from_drawing)
         tools_menu.addAction('Analyze HVAC Path', self.analyze_hvac_path)
         tools_menu.addAction('Calculate All Paths', self.calculate_all_hvac_paths)
         tools_menu.addSeparator()
@@ -208,50 +228,69 @@ class DrawingInterface(HelpMixin, QMainWindow):
         self.addToolBar(toolbar)
         
         # Tool selection buttons
-        self.tool_group = QButtonGroup()
+        # Exclusive action group: exactly one tool is checked, and checking an
+        # action from code does not emit `triggered` (no feedback loops)
+        self.tool_group = QActionGroup(self)
+        self.tool_group.setExclusive(True)
         
         # Rectangle tool
         rect_action = QAction('🔲 Rectangle', self)
         rect_action.setCheckable(True)
-        rect_action.setChecked(True)
         rect_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.RECTANGLE))
         toolbar.addAction(rect_action)
-        self.tool_group.addButton(toolbar.widgetForAction(rect_action))
+        self.tool_group.addAction(rect_action)
         
         # Component tool
         comp_action = QAction('🔧 Component', self)
         comp_action.setCheckable(True)
         comp_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.COMPONENT))
         toolbar.addAction(comp_action)
-        self.tool_group.addButton(toolbar.widgetForAction(comp_action))
+        self.tool_group.addAction(comp_action)
         
         # Segment tool
         seg_action = QAction('━ Segment', self)
         seg_action.setCheckable(True)
         seg_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.SEGMENT))
         toolbar.addAction(seg_action)
-        self.tool_group.addButton(toolbar.widgetForAction(seg_action))
+        self.tool_group.addAction(seg_action)
 
         # Polygon tool
         poly_action = QAction('🔷 Polygon', self)
         poly_action.setCheckable(True)
         poly_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.POLYGON))
         toolbar.addAction(poly_action)
-        self.tool_group.addButton(toolbar.widgetForAction(poly_action))
+        self.tool_group.addAction(poly_action)
 
         # Edit/Select tool
-        edit_action = QAction('✏️ Edit', self)
+        edit_action = QAction('✏️ Select/Edit', self)
         edit_action.setCheckable(True)
+        edit_action.setChecked(True)
         edit_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.SELECT))
         toolbar.addAction(edit_action)
-        self.tool_group.addButton(toolbar.widgetForAction(edit_action))
+        self.tool_group.addAction(edit_action)
         
         # Measure tool
         measure_action = QAction('📏 Measure', self)
         measure_action.setCheckable(True)
         measure_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.MEASURE))
         toolbar.addAction(measure_action)
-        self.tool_group.addButton(toolbar.widgetForAction(measure_action))
+        self.tool_group.addAction(measure_action)
+        
+        # Keep references so programmatic tool changes update the toolbar
+        self.tool_actions = {
+            ToolType.RECTANGLE: rect_action,
+            ToolType.COMPONENT: comp_action,
+            ToolType.SEGMENT: seg_action,
+            ToolType.POLYGON: poly_action,
+            ToolType.SELECT: edit_action,
+            ToolType.MEASURE: measure_action,
+        }
+        rect_action.setToolTip("Drag to outline a room (opens Space properties)")
+        comp_action.setToolTip("Click to place an HVAC component; pick its type in the left panel")
+        seg_action.setToolTip("Drag from one component to another to draw a duct segment")
+        poly_action.setToolTip("Click corners to outline an irregular room")
+        edit_action.setToolTip("Select, move and edit existing elements (double-click to edit)")
+        measure_action.setToolTip("Measure a distance on the drawing")
         
         toolbar.addSeparator()
         
@@ -270,7 +309,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         mode_group = QGroupBox("Drawing Mode")
         mode_layout = QVBoxLayout()
         
-        self.mode_label = QLabel("Current Tool: Rectangle")
+        self.mode_label = QLabel("Current Tool: Select / Edit")
         self.mode_label.setFont(QFont("Arial", 10, QFont.Bold))
         mode_layout.addWidget(self.mode_label)
         
@@ -288,6 +327,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         comp_layout.addWidget(self.component_combo)
         
         self.component_group.setLayout(comp_layout)
+        self.component_group.setVisible(False)  # shown only for the Component tool
         layout.addWidget(self.component_group)
         
         # Scale information
@@ -368,10 +408,11 @@ class DrawingInterface(HelpMixin, QMainWindow):
         self.create_room_btn.setEnabled(False)
         self.create_room_btn.setToolTip("Convert selected rectangle to a space with acoustic properties")
         
-        self.create_path_btn = QPushButton("🔀 New Path")
+        self.create_path_btn = QPushButton("🔀 Path from Selected…")
         self.create_path_btn.clicked.connect(self.create_path_from_selected)
         self.create_path_btn.setEnabled(False)
-        self.create_path_btn.setToolTip("Create HVAC path from selected components and segments")
+        self.create_path_btn.setToolTip(
+            "Select a component or segment in this list, then save the run it is connected to as an HVAC path")
         
         self.delete_element_btn = QPushButton("Delete")
         self.delete_element_btn.clicked.connect(self.delete_selected_element)
@@ -429,9 +470,10 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # New Path button - clears selection and enters new path creation mode
         path_actions_layout2 = QHBoxLayout()
         
-        self.new_path_btn = QPushButton("➕ New Path")
+        self.new_path_btn = QPushButton("➕ Start New Path")
         self.new_path_btn.clicked.connect(self.enter_new_path_mode)
-        self.new_path_btn.setToolTip("Start creating a new HVAC path (clears current selection)")
+        self.new_path_btn.setToolTip(
+            "Stop editing any saved path and start a fresh one (clears unsaved drawing elements)")
         self.new_path_btn.setStyleSheet("font-weight: bold;")
         
         path_actions_layout2.addWidget(self.new_path_btn)
@@ -471,6 +513,15 @@ class DrawingInterface(HelpMixin, QMainWindow):
         
         # Position overlay on top
         self.drawing_overlay.setParent(self.pdf_viewer.pdf_label)
+
+        # Active-tool badge pinned to the top-left of the visible drawing area.
+        # It is a child of the scroll viewport (not the page), so it stays put
+        # while the drawing scrolls, and it ignores the mouse.
+        self.tool_badge = QLabel(self.pdf_viewer.scroll_area.viewport())
+        self.tool_badge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.tool_badge.setTextFormat(Qt.RichText)
+        self.tool_badge.move(10, 10)
+        self.tool_badge.raise_()
         
         layout.addWidget(viewer_container)
         panel.setLayout(layout)
@@ -660,28 +711,70 @@ class DrawingInterface(HelpMixin, QMainWindow):
         """Set the active drawing tool"""
         if self.drawing_overlay:
             self.drawing_overlay.set_tool(tool_type)
-            self.mode_label.setText(f"Current Tool: {tool_type.value.title()}")
+            self._current_tool_type = tool_type
+            name = TOOL_DISPLAY.get(tool_type, (tool_type.value.title(),))[0]
+            self.mode_label.setText(f"Current Tool: {name}")
+
+            # Keep the toolbar in sync when the tool is changed from code
+            action = getattr(self, 'tool_actions', {}).get(tool_type)
+            if action is not None and not action.isChecked():
+                action.setChecked(True)
             
             # Show/hide component selection
             self.component_group.setVisible(tool_type == ToolType.COMPONENT)
             
-            # Update Path Element List context based on tool type
+            # Update Path Element List context based on tool type. The list is
+            # NOT cleared here: stopping to draw a room must not lose track of
+            # the path elements drawn so far.
             if tool_type in (ToolType.RECTANGLE, ToolType.POLYGON):
-                # Space creation mode
-                self.elements_group.setTitle("New Space")
-                self.path_mode_label.setText("Mode: Creating Space")
+                self.elements_group.setTitle("Drawing Elements")
+                self.path_mode_label.setText("Mode: Drawing Spaces (path elements are kept)")
                 self.path_mode_label.setStyleSheet("font-weight: bold; color: #228B22; padding: 2px;")
                 self.create_room_btn.setVisible(True)
                 self.create_path_btn.setVisible(False)
-                self.elements_list.clear()  # Clear for new space
             else:
-                # Path creation mode
                 self.elements_group.setTitle("Path Element List")
-                self.path_mode_label.setText("Mode: Creating New Path")
-                self.path_mode_label.setStyleSheet("font-weight: bold; color: #2196F3; padding: 2px;")
+                self._refresh_path_mode_label()
                 self.create_room_btn.setVisible(False)
                 self.create_path_btn.setVisible(True)
-            
+
+            self._update_tool_badge()
+
+    def _refresh_path_mode_label(self):
+        """Show whether new HVAC elements go to a new path or a path being edited."""
+        if self.editing_path_id is not None:
+            self.path_mode_label.setText(f"Editing: {self.editing_path_name}")
+            self.path_mode_label.setStyleSheet("font-weight: bold; color: #4CAF50; padding: 2px;")
+        else:
+            self.path_mode_label.setText("Mode: Creating New Path")
+            self.path_mode_label.setStyleSheet("font-weight: bold; color: #2196F3; padding: 2px;")
+
+    def _update_tool_badge(self):
+        """Refresh the on-canvas badge naming the active tool and how to use it."""
+        badge = getattr(self, 'tool_badge', None)
+        tool_type = getattr(self, '_current_tool_type', None)
+        if badge is None or tool_type is None:
+            return
+        name, hint, color = TOOL_DISPLAY.get(tool_type, (tool_type.value.title(), "", "#455A64"))
+        if tool_type == ToolType.COMPONENT:
+            key = self.component_combo.currentData()
+            comp_name = STANDARD_COMPONENTS.get(key, {}).get('name', key or '')
+            name = f"Component: {comp_name}"
+        context = ""
+        if tool_type in (ToolType.COMPONENT, ToolType.SEGMENT) and self.editing_path_id is not None:
+            context = f" &nbsp;\u00b7&nbsp; adding to <i>{self.editing_path_name}</i>"
+        badge.setText(
+            f"<b>{name.upper()}</b>{context}<br>"
+            f"<span style='font-size:10px;'>{hint}</span>"
+        )
+        badge.setStyleSheet(
+            f"QLabel {{ background-color: {color}; color: white; border-radius: 6px;"
+            f" padding: 5px 9px; font-size: 12px; }}"
+        )
+        badge.adjustSize()
+        badge.raise_()
+        badge.show()
+
     def component_index_changed(self, index):
         """Handle component combo box index change"""
         if index >= 0:
@@ -692,6 +785,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         """Handle component type change"""
         if self.drawing_overlay and component_key:
             self.drawing_overlay.set_component_type(component_key)
+            self._update_tool_badge()
             
     def pdf_coordinates_clicked(self, x, y):
         """Handle PDF coordinates clicked"""
@@ -771,6 +865,9 @@ class DrawingInterface(HelpMixin, QMainWindow):
         self.update_status_bar()
         
         element_type = element_data.get('type', 'unknown')
+
+        if element_type == 'segment':
+            self._warn_if_segment_unconnected(element_data)
         
         # Auto-open Space Properties dialog for rectangle/polygon
         if element_type == 'rectangle':
@@ -810,6 +907,20 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Standard behavior for new path mode - add to elements list
         self._add_element_to_list(element_data)
     
+    def _warn_if_segment_unconnected(self, element_data):
+        """Tell the user right away when a new duct missed a component."""
+        has_from = element_data.get('from_component') is not None
+        has_to = element_data.get('to_component') is not None
+        if has_from and has_to:
+            return
+        if not has_from and not has_to:
+            msg = ("⚠ Duct isn't connected to any component, so it will be skipped when "
+                   "the path is created. Use Select/Edit to drag its ends onto components.")
+        else:
+            msg = ("⚠ One end of this duct isn't connected to a component (marked red). "
+                   "Use Select/Edit to drag it onto a component.")
+        self.status_bar.showMessage(msg, 8000)
+
     def _add_element_to_list(self, element_data):
         """Add an element to the Path Element List"""
         element_type = element_data.get('type', 'unknown')
@@ -868,6 +979,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Update mode indicator
         self.path_mode_label.setText("Mode: Creating New Path")
         self.path_mode_label.setStyleSheet("font-weight: bold; color: #2196F3; padding: 2px;")
+        self._update_tool_badge()
         
         # Clear path selection
         self.paths_list.clearSelection()
@@ -4725,6 +4837,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             # Update mode indicator
             self.path_mode_label.setText(f"Editing: {hvac_path.name}")
             self.path_mode_label.setStyleSheet("font-weight: bold; color: #4CAF50; padding: 2px;")
+            self._update_tool_badge()
             
             # Populate the Path Element List with this path's elements
             self.populate_path_element_list(hvac_path)
@@ -4750,6 +4863,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Update mode indicator
         self.path_mode_label.setText("Mode: Creating New Path")
         self.path_mode_label.setStyleSheet("font-weight: bold; color: #2196F3; padding: 2px;")
+        self._update_tool_badge()
         
         # Clear path selection in the Saved Paths list
         self.paths_list.clearSelection()
