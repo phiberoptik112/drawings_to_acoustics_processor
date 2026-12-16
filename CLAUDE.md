@@ -42,6 +42,8 @@ python src/main.py
 python tests/test_mvp.py
 ```
 
+**Windows:** `run_windows.bat` (creates `.venv`, installs requirements when they change, sets the same env as `init.sh`, launches). Guide: `docs/guides/WINDOWS_SETUP.md`. Cross-platform helpers live in `src/utils/platform_utils.py`: always pass `encoding="utf-8"` to text `open()` calls, and use `text_subprocess_kwargs()` for `subprocess.run` with text output.
+
 **Virtual Environment Management:**
 ```bash
 # Activate virtual environment

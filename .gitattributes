@@ -1,0 +1,17 @@
+# Line endings that must be right regardless of each machine's core.autocrlf.
+# Windows batch files misbehave with LF-only endings (labels, GOTO, CALL);
+# shell scripts break with CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.sh  text eol=lf
+
+# Never touch binary data.
+*.db     binary
+*.sqlite binary
+*.pdf    binary
+*.png    binary
+*.jpg    binary
+*.ico    binary
+*.icns   binary
+*.xlsx   binary

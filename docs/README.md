@@ -29,6 +29,7 @@ If it's a bug still being worked on, it goes in `investigations/`. Once the work
 - `rt_prd.md`: Original PRD for the RT60 / reverberation-time analysis.
 
 ## guides/
+- `WINDOWS_SETUP.md`: Running the app from source on Windows (`run_windows.bat`), and updating with `git pull`.
 - `ACOUSTIC_MATERIALS_QUICKSTART.md`: Using the Acoustic Materials tab in the Component Library.
 - `MATERIAL_SCHEDULES_QUICKSTART.md`: Creating and comparing material schedules.
 - `PARTITION_ISOLATION_QUICKSTART.md`: Using the partition isolation (STC) feature.

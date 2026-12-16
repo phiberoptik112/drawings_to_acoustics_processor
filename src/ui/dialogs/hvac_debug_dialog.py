@@ -283,7 +283,7 @@ class HVACDebugDialog(QDialog):
             )
             
             if filename:
-                with open(filename, 'w') as f:
+                with open(filename, 'w', encoding='utf-8') as f:
                     json.dump(self.debug_report, f, indent=2, default=str)
                 
                 QMessageBox.information(self, "Export Complete", 

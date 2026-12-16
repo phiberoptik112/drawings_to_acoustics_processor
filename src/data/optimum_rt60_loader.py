@@ -32,7 +32,7 @@ class OptimumRT60Loader:
         
         try:
             self.data = []
-            with open(csv_path, 'r') as file:
+            with open(csv_path, 'r', encoding='utf-8-sig', newline='') as file:
                 csv_reader = csv.reader(file)
                 
                 # Skip header rows

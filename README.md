@@ -73,9 +73,14 @@ Desktop application for LEED acoustic certification analysis built with PySide6.
 
 ### Prerequisites
 
-- Python 3.8 or higher
+- Python 3.10 to 3.13 (3.12 recommended)
 - pip package manager
 - Virtual environment (recommended)
+- The `materials/` folder (kept out of git; copy it in from an existing install)
+
+**On Windows:** double-click `run_windows.bat`. It creates the virtual
+environment, installs dependencies and starts the app. See
+[`docs/guides/WINDOWS_SETUP.md`](docs/guides/WINDOWS_SETUP.md).
 
 ### Setup
 

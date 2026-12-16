@@ -13,6 +13,13 @@ from PySide6.QtGui import QIcon
 # Add src directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from utils.platform_utils import configure_stdio, set_windows_app_id
+
+# Before any module prints: keeps Windows consoles and log redirects from
+# crashing on non-ASCII status characters.
+configure_stdio()
+set_windows_app_id()
+
 from ui.splash_screen import SplashScreen
 
 
