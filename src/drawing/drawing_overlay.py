@@ -101,6 +101,7 @@ class DrawingOverlay(QWidget):
         
         # Page tracking for multi-page PDF support
         self.current_page = 1
+        self._warned_pageless = set()  # ids of page-less elements already reported
         
         # Element highlighting for analysis panel integration
         self._highlighted_element_id: Optional[object] = None
@@ -157,10 +158,34 @@ class DrawingOverlay(QWidget):
             [sg for sg in self.segments if self._is_segment_drawn(sg)])
         self._snap_lists_page = self.current_page
 
+    def _on_current_page(self, element) -> bool:
+        """True when the element belongs to the page being viewed.
+
+        Fails closed: an element with no page is hidden rather than drawn on
+        every page. Every way into the overlay stamps a page, so a page-less
+        element means a bug upstream; it is reported once so it can be found.
+        """
+        page = element.get('page_number')
+        if page is None:
+            key = id(element)
+            if key not in self._warned_pageless:
+                self._warned_pageless.add(key)
+                print(f"WARNING: hiding overlay {element.get('type', 'element')} with no "
+                      f"page_number (db ids: comp={element.get('db_component_id')}, "
+                      f"seg={element.get('db_segment_id')}, path={element.get('hvac_path_id')})")
+            return False
+        return page == self.current_page
+
+    def _stamp_page(self, elements) -> None:
+        """Give page-less elements the page being viewed. Use only for elements
+        that were created on, or loaded for, the current page."""
+        for el in elements:
+            if isinstance(el, dict) and el.get('page_number') is None:
+                el['page_number'] = self.current_page
+
     def _is_component_drawn(self, comp) -> bool:
         """True when draw_components would draw this component."""
-        page = comp.get('page_number')
-        if page is not None and page != self.current_page:
+        if not self._on_current_page(comp):
             return False
         if self.path_only_mode:
             return self._is_component_in_visible_path(comp)
@@ -170,8 +195,7 @@ class DrawingOverlay(QWidget):
 
     def _is_segment_drawn(self, seg) -> bool:
         """True when draw_segments would draw this segment."""
-        page = seg.get('page_number')
-        if page is not None and page != self.current_page:
+        if not self._on_current_page(seg):
             return False
         if self.path_only_mode:
             return self._is_segment_in_visible_path(seg)
@@ -669,8 +693,9 @@ class DrawingOverlay(QWidget):
             # Assign unique element ID if not already present
             if '_element_id' not in element_data:
                 element_data['_element_id'] = self._generate_element_id()
-            # Assign page_number for multi-page PDF support
-            if 'page_number' not in element_data:
+            # Assign page_number for multi-page PDF support (also when the
+            # key is present but None, which used to slip through)
+            if element_data.get('page_number') is None:
                 element_data['page_number'] = self.current_page
             # Ensure saved_zoom is set for coordinate normalization during path matching
             if 'saved_zoom' not in element_data or element_data.get('saved_zoom') is None:
@@ -688,8 +713,9 @@ class DrawingOverlay(QWidget):
             # Assign unique element ID if not already present
             if '_element_id' not in element_data:
                 element_data['_element_id'] = self._generate_element_id()
-            # Assign page_number for multi-page PDF support
-            if 'page_number' not in element_data:
+            # Assign page_number for multi-page PDF support (also when the
+            # key is present but None, which used to slip through)
+            if element_data.get('page_number') is None:
                 element_data['page_number'] = self.current_page
 
             # Capture stable endpoint identifiers for robust relinking after reload.
@@ -760,8 +786,7 @@ class DrawingOverlay(QWidget):
                     pen.setWidth(3)
                     painter.setPen(pen)
                     for seg in mapping.get('segments', []):
-                        seg_page = seg.get('page_number')
-                        if seg_page is not None and seg_page != self.current_page:
+                        if not self._on_current_page(seg):
                             continue
                         painter.drawLine(int(seg.get('start_x', 0)), int(seg.get('start_y', 0)), int(seg.get('end_x', 0)), int(seg.get('end_y', 0)))
                     # Do not draw components here to avoid intercepting double-click hit tests visually
@@ -918,6 +943,9 @@ class DrawingOverlay(QWidget):
         self.components = data.get('components', [])
         self.segments = data.get('segments', [])
         self.measurements = data.get('measurements', [])
+        # Loads are always for the page being viewed
+        self._stamp_page(self.components)
+        self._stamp_page(self.segments)
 
         # Ensure components have a usable/stable element id for in-memory linking
         # and relink segment endpoint component references to canonical component dicts.

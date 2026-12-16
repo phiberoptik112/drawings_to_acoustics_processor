@@ -238,52 +238,119 @@ class DrawingElementManager:
 		self.get_session = session_factory
 		
 	def save_elements(self, drawing_id, project_id, overlay_data, page_number=1):
-		"""Save all drawing elements from overlay data for a specific page"""
+		"""Save the overlay's elements for one page.
+
+		Unlinked elements (rooms, loose ducts, measurements) are replaced
+		wholesale for the page. HVAC path elements are not: their rows are
+		created by save_path_elements, and here they are only updated in place
+		(so a dragged component keeps its new position). That way a page save
+		can neither delete a path's rows because they happened not to be in the
+		overlay, nor create a second copy of them.
+
+		Overlay elements tagged with another page are skipped: the overlay can
+		hold hidden elements from other pages, and saving them here used to
+		stamp a permanent copy of a path onto every page flipped through.
+		"""
+		from sqlalchemy import or_, and_
+		session = self.get_session()
 		try:
-			session = self.get_session()
-			
-			# Clear existing elements for this drawing and page
-			session.query(DrawingElement).filter(
-				DrawingElement.drawing_id == drawing_id,
-				DrawingElement.page_number == page_number
-			).delete()
-			
-			# Save new elements
+			page_rows = DrawingElement.drawing_id == drawing_id, DrawingElement.page_number == page_number
+
+			# Rows this save owns: unlinked ones, plus legacy path rows that
+			# carry no component/segment id and so cannot be matched in place.
+			session.query(DrawingElement).filter(*page_rows).filter(or_(
+				DrawingElement.hvac_path_id.is_(None),
+				and_(DrawingElement.hvac_component_id.is_(None),
+					DrawingElement.hvac_segment_id.is_(None)),
+			)).delete(synchronize_session=False)
+
+			# Path rows already on this page, keyed for in-place updates
+			existing = {}
+			for row in session.query(DrawingElement).filter(*page_rows).filter(
+					DrawingElement.hvac_path_id.isnot(None)):
+				key = self._path_row_key(row)
+				if key is None:
+					continue
+				if key in existing:
+					session.delete(row)  # duplicate row for the same element
+				else:
+					existing[key] = row
+
 			elements_saved = 0
-			
 			for element_type, elements_list in overlay_data.items():
-				if element_type in ['rectangles', 'polygons', 'components', 'segments', 'measurements']:
-					for element_data in elements_list:
-						# Skip measurements if they're temporary
-						if element_type == 'measurements' and not element_data.get('persistent', True):
-							continue
+				if element_type not in ['rectangles', 'polygons', 'components', 'segments', 'measurements']:
+					continue
+				for element_data in elements_list:
+					# Skip measurements if they're temporary
+					if element_type == 'measurements' and not element_data.get('persistent', True):
+						continue
+					elem_page = element_data.get('page_number')
+					if elem_page is not None and elem_page != page_number:
+						continue
 
-						# The overlay can hold elements that belong to another page
-						# (hidden at draw time, e.g. path segments reconstructed from
-						# the DB). Writing them here would stamp a permanent copy of
-						# them onto this page, which is how paths used to spread to
-						# every page the user flipped through.
-						elem_page = element_data.get('page_number')
-						if elem_page is not None and elem_page != page_number:
-							continue
+					new = DrawingElement.from_overlay_data(
+						drawing_id, project_id, element_data, page_number
+					)
+					key = self._path_row_key(new)
 
-						# Create drawing element
-						drawing_element = DrawingElement.from_overlay_data(
-							drawing_id, project_id, element_data, page_number
-						)
-						
-						session.add(drawing_element)
+					if new.hvac_path_id is None or key is None:
+						session.add(new)
 						elements_saved += 1
-			
+					elif key in existing:
+						self._copy_geometry(new, existing[key])
+						elements_saved += 1
+					elif self._may_backfill_path_row(session, new, drawing_id):
+						# A path element with no row yet (e.g. added to an existing
+						# path after it was first saved)
+						session.add(new)
+						existing[key] = new
+						elements_saved += 1
+
 			session.commit()
-			session.close()
-			
 			return elements_saved
-			
-		except Exception as e:
+
+		except Exception:
 			session.rollback()
+			raise
+		finally:
 			session.close()
-			raise e
+
+	@staticmethod
+	def _path_row_key(row):
+		"""(type, path, component-or-segment id) for a path-linked row, or None
+		when the row has no component/segment id to identify it."""
+		if row.element_type == 'component' and row.hvac_component_id is not None:
+			return ('component', row.hvac_path_id, row.hvac_component_id)
+		if row.element_type == 'segment' and row.hvac_segment_id is not None:
+			return ('segment', row.hvac_path_id, row.hvac_segment_id)
+		return None
+
+	@staticmethod
+	def _copy_geometry(src, dst):
+		"""Copy position/size data from a freshly built row onto a stored one."""
+		for attr in ('element_name', 'x_position', 'y_position', 'width', 'height',
+					 'end_x_position', 'end_y_position', 'area_real', 'length_real', 'properties'):
+			setattr(dst, attr, getattr(src, attr))
+		dst.modified_date = datetime.utcnow()
+
+	@staticmethod
+	def _may_backfill_path_row(session, row, drawing_id):
+		"""A missing path row may be created only if its path still exists and
+		the element has no row on any other page of this drawing (that row
+		would be where it really lives)."""
+		from .hvac import HVACPath
+		if session.get(HVACPath, row.hvac_path_id) is None:
+			return False
+		q = session.query(DrawingElement.id).filter(
+			DrawingElement.drawing_id == drawing_id,
+			DrawingElement.hvac_path_id == row.hvac_path_id,
+			DrawingElement.element_type == row.element_type,
+		)
+		if row.element_type == 'component':
+			q = q.filter(DrawingElement.hvac_component_id == row.hvac_component_id)
+		else:
+			q = q.filter(DrawingElement.hvac_segment_id == row.hvac_segment_id)
+		return q.first() is None
 			
 	def load_elements(self, drawing_id, page_number=1):
 		"""Load drawing elements for overlay reconstruction for a specific page.
@@ -483,6 +550,14 @@ class DrawingElementManager:
 		try:
 			session = self.get_session()
 			
+			# Replace this path's rows on this page rather than appending:
+			# saving a path twice used to leave duplicate rows behind.
+			session.query(DrawingElement).filter(
+				DrawingElement.hvac_path_id == hvac_path_id,
+				DrawingElement.drawing_id == drawing_id,
+				DrawingElement.page_number == page_number,
+			).delete(synchronize_session=False)
+
 			elements_saved = 0
 			
 			# Save components
