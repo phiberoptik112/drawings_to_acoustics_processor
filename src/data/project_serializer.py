@@ -859,6 +859,8 @@ class ProjectImporter:
                 path_type=p_data.get('path_type', 'supply'),
                 calculated_noise=p_data.get('calculated_noise'),
                 calculated_nc=p_data.get('calculated_nc'),
+                nc_basis=p_data.get('nc_basis'),
+                terminal_lw_nc=p_data.get('terminal_lw_nc'),
                 receiver_distance_ft=p_data.get('receiver_distance_ft'),
                 receiver_method=p_data.get('receiver_method'),
             )

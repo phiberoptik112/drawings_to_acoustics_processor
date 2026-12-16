@@ -47,6 +47,7 @@ class HVACPolylineSegment:
     end_y: float
     calculated_nc: Optional[float]
     path_type: str
+    nc_basis: Optional[str] = None
 
 
 @dataclass
@@ -78,6 +79,7 @@ class HVACSpaceProximity:
     calculated_nc: Optional[float]
     risk_flag: bool
     adjacency_direction: str
+    nc_basis: Optional[str] = None
 
 
 @dataclass
@@ -417,6 +419,7 @@ def extract_hvac_polyline(path, components_by_id: Dict) -> List[HVACPolylineSegm
             end_x=float(tx), end_y=float(ty),
             calculated_nc=calculated_nc,
             path_type=path_type,
+            nc_basis=getattr(path, 'nc_basis', None),
         ))
 
     return segments_out
@@ -640,6 +643,7 @@ class AdjacencyEngine:
                         calculated_nc=best_ps.calculated_nc,
                         risk_flag=risk_flag,
                         adjacency_direction='same_floor',
+                        nc_basis=best_ps.nc_basis,
                     ))
 
             # --- Point source to space proximity ---
@@ -677,7 +681,8 @@ class AdjacencyEngine:
                         lw_bands = source.get_octave_bands()
                         if lw_bands:
                             lp_spectrum, calc_nc = self._compute_shultz(
-                                lw_bands, gap_ft, sid, session
+                                lw_bands, gap_ft, sid, session,
+                                warnings=results.warnings, source_name=source.name or "",
                             )
 
                         if gap_ft < near_min_ft:
@@ -752,7 +757,8 @@ class AdjacencyEngine:
                         lw_bands = source.get_octave_bands()
                         if lw_bands:
                             lp_spectrum, calc_nc = self._compute_shultz(
-                                lw_bands, gap_ft, sid, session
+                                lw_bands, gap_ft, sid, session,
+                                warnings=results.warnings, source_name=source.name or "",
                             )
 
                         if gap_ft < near_min_ft:
@@ -797,41 +803,42 @@ class AdjacencyEngine:
         self._cache[(drawing_id, page_number)] = results
         return results
 
-    def _compute_shultz(self, lw_bands: dict, gap_ft: float, space_id: int, session) -> Tuple[Optional[dict], Optional[float]]:
-        """Run Shultz receiver room correction and NC rating."""
+    def _compute_shultz(self, lw_bands: dict, gap_ft: float, space_id: int, session,
+                        warnings: Optional[List[str]] = None,
+                        source_name: str = "") -> Tuple[Optional[dict], Optional[float]]:
+        """Run the receiver room correction (Lw -> Lp) and NC rating for a point source.
+
+        Uses calculations.receiver_correction, the shared Lw-to-Lp conversion.
+        Returns (None, None) with a warning when the space volume is unknown.
+        """
         try:
-            from calculations.receiver_room_sound_correction_calculations import ReceiverRoomSoundCorrection
-            from calculations.nc_rating_analyzer import NCRatingAnalyzer
+            from calculations.receiver_correction import ReceiverRoomParams, apply_receiver_correction
             from models.space import Space
 
             space = session.query(Space).filter_by(id=space_id).first()
-            room_volume = (space.volume or 1000.0) if space else 1000.0
+            volume = None
+            if space is not None:
+                volume = space.volume
+                if not volume and space.floor_area and space.ceiling_height:
+                    volume = float(space.floor_area) * float(space.ceiling_height)
 
-            # Build 7-band spectrum (63-4000 Hz) for Shultz
-            freqs_7 = [63, 125, 250, 500, 1000, 2000, 4000]
-            lw_spectrum_7 = [lw_bands.get(f, 0.0) for f in freqs_7]
+            # 8-band Lw (63 Hz to 8 kHz); bands without data contribute nothing
+            freqs_8 = [63, 125, 250, 500, 1000, 2000, 4000, 8000]
+            lw_spectrum_8 = [float(lw_bands.get(f, 0.0)) for f in freqs_8]
 
-            calc = ReceiverRoomSoundCorrection()
-            result = calc.calculate_octave_band_spectrum(
-                lw_spectrum=lw_spectrum_7,
-                distance=max(gap_ft, 1.0),
-                room_volume=room_volume,
-            )
-
-            lp_levels = result.get('sound_pressure_levels', [])
-            if not lp_levels:
+            corr = apply_receiver_correction(lw_spectrum_8, ReceiverRoomParams(
+                volume_ft3=volume,
+                distance_ft=max(gap_ft, 1.0),
+                method='single',
+            ))
+            if warnings is not None:
+                label = f"{source_name} -> {getattr(space, 'name', None) or f'space {space_id}'}"
+                warnings.extend(f"{label}: {w}" for w in corr.warnings)
+            if not corr.applied:
                 return None, None
 
-            # Pad to 8 bands for NC (add 8kHz estimate: -3dB from 4kHz)
-            lp_8band = list(lp_levels)
-            if len(lp_8band) == 7:
-                lp_8band.append(lp_8band[-1] - 3.0)
-
-            analyzer = NCRatingAnalyzer()
-            nc = analyzer.determine_nc_rating(lp_8band)
-
-            lp_dict = {str(f): lp_levels[i] for i, f in enumerate(freqs_7) if i < len(lp_levels)}
-            return lp_dict, nc
+            lp_dict = {str(f): corr.lp_spectrum[i] for i, f in enumerate(freqs_8)}
+            return lp_dict, corr.nc_rating
 
         except Exception as e:
             logger.debug(f"Shultz calculation failed: {e}")

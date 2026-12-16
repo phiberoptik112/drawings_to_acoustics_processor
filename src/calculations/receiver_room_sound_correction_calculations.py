@@ -41,7 +41,7 @@ class ReceiverRoomSoundCorrection:
         
     def _initialize_table_35_data(self):
         """Initialize Table 35: Values for A in Equation (27)."""
-        # Data from Table 35: Values for A in Equation (26)
+        # Data from Table 35: Values for A in Equation (27)
         # Format: room_volume: [63, 125, 250, 500, 1000, 2000, 4000] Hz
         self.table_35_data = {
             1500: [4, 3, 2, 1, 0, -1, -2],
@@ -54,7 +54,7 @@ class ReceiverRoomSoundCorrection:
         
     def _initialize_table_36_data(self):
         """Initialize Table 36: Values for B in Equation (27)."""
-        # Data from Table 36: Values for B in Equation (26)
+        # Data from Table 36: Values for B in Equation (27)
         # Format: distance: B_value
         self.table_36_data = {
             3: 5, 4: 6, 5: 7, 6: 8, 8: 9, 10: 10, 13: 11, 16: 12, 20: 13

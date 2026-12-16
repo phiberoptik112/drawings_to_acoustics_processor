@@ -4,6 +4,7 @@ HVAC Receiver Analysis Dialog - Per-space receiver configuration and background 
 
 from typing import List
 import json
+import math
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QPushButton,
@@ -20,9 +21,7 @@ from sqlalchemy.orm import selectinload
 from ui.dialogs.space_noise_source_dialog import SpaceNoiseSourceDialog
 
 from calculations.hvac_path_calculator import HVACPathCalculator
-from calculations.receiver_room_sound_correction_calculations import (
-    ReceiverRoomSoundCorrection,
-)
+from calculations.receiver_correction import ReceiverRoomParams, apply_receiver_correction, format_nc
 from calculations.hvac_noise_engine import HVACNoiseEngine
 
 
@@ -35,7 +34,6 @@ class HVACReceiverDialog(QDialog):
         self.space = None
         self.paths: List[HVACPath] = []
         self.space_noise_sources: List[SpaceNoiseSource] = []
-        self.room_calc = ReceiverRoomSoundCorrection()
         self.engine = HVACNoiseEngine()
         self._latest_results = None  # Stored after successful calculation
 
@@ -197,17 +195,17 @@ class HVACReceiverDialog(QDialog):
             try:
                 result = self.path_calculator.calculate_path_noise(path.id)
                 term_dba = float(result.terminal_noise)
-                nc = int(result.nc_rating)
+                nc_text = format_nc(result.nc_rating, getattr(result, 'nc_basis', 'Lw'))
             except Exception:
                 term_dba = 0.0
-                nc = 0
+                nc_text = "N/A"
 
             name_item = QTableWidgetItem(path.name or "")
             name_item.setData(Qt.UserRole, path.id)
             self.table.setItem(row, 0, name_item)
             self.table.setItem(row, 1, QTableWidgetItem(path.path_type or ""))
             self.table.setItem(row, 2, QTableWidgetItem(f"{term_dba:.1f}"))
-            self.table.setItem(row, 3, QTableWidgetItem(f"NC-{nc}"))
+            self.table.setItem(row, 3, QTableWidgetItem(nc_text))
 
             # Distance input
             dist_spin = QDoubleSpinBox()
@@ -227,7 +225,7 @@ class HVACReceiverDialog(QDialog):
 
             # Method selection
             method_combo = QComboBox()
-            method_combo.addItems(["Single Source (Eq27)", "Distributed Array (Eq29)"])
+            method_combo.addItems(["Single Source (Eq27/28 by volume)", "Distributed Array (Eq29)"])
             # Load persisted method if available
             method = (getattr(path, 'receiver_method', '') or '').lower()
             if method.startswith('dist'):
@@ -342,58 +340,42 @@ class HVACReceiverDialog(QDialog):
             if room_volume <= 0 and self.space.floor_area and self.space.ceiling_height:
                 room_volume = float(self.space.floor_area * self.space.ceiling_height)
 
-            # Energy sum per band (7 bands up to 4000 Hz)
-            combined_energy = [0.0] * 7
+            # Energy sum per band (8 bands, 63 Hz to 8 kHz)
+            combined_energy = [0.0] * 8
+            notes: List[str] = []
+            contributions = 0
 
             # Keep track of parameters used per-path and per space-source for saving
             used_path_params = []
             used_space_source_params = []
 
+            def add_lp(label: str, lw_8: List[float], params: ReceiverRoomParams):
+                nonlocal contributions
+                corr = apply_receiver_correction(lw_8, params)
+                for w in corr.warnings:
+                    notes.append(f"{label}: {w}")
+                if not corr.applied:
+                    notes.append(f"{label}: left out of the total")
+                    return None
+                for i, lp in enumerate(corr.lp_spectrum):
+                    combined_energy[i] += 10 ** (lp / 10.0)
+                contributions += 1
+                return corr
+
             for row, path in enumerate(self.paths):
-                # Get latest spectrum at terminal for this path
+                # Terminal Lw spectrum for this path (the dialog applies its own receiver inputs)
                 result = self.path_calculator.calculate_path_noise(path.id)
-                
-                # Debug logging to understand what we're getting
-                import os
-                debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
-                
-                try:
-                    # Build path data using our new session-based method
-                    path_data = self.path_calculator.build_path_data_from_db(path)
-                    if not path_data:
-                        if debug_enabled:
-                            print(f"DEBUG: No path data for path {path.id} ({getattr(path, 'name', 'unnamed')})")
-                        continue
-                    
-                    # Calculate noise using the noise calculator
-                    calc = self.path_calculator.noise_calculator.calculate_hvac_path_noise(path_data)
-                    term_spectrum = calc.get('octave_band_spectrum', [])
-                    
-                    if debug_enabled:
-                        print(f"DEBUG: Path {path.id} ({getattr(path, 'name', 'unnamed')}):")
-                        print(f"  Terminal spectrum: {term_spectrum}")
-                        print(f"  Path data source: {path_data.get('source_component', {})}")
-                        
-                except Exception as e:
-                    if debug_enabled:
-                        print(f"DEBUG: Error calculating path {path.id}: {e}")
-                    term_spectrum = []
-
-                if not term_spectrum:
-                    if debug_enabled:
-                        print(f"DEBUG: No terminal spectrum for path {path.id}, skipping")
+                term_spectrum = list(getattr(result, 'terminal_lw_spectrum', None) or [])
+                if not result.calculation_valid or len(term_spectrum) != 8:
+                    notes.append(f"{path.name or path.id}: no terminal spectrum, skipped")
                     continue
-
-                # Convert to 7 bands (drop 8000 Hz if present)
-                lw_spectrum_7 = [float(x) for x in term_spectrum[:7]] if len(term_spectrum) >= 7 else term_spectrum
-                if len(lw_spectrum_7) < 7:
-                    lw_spectrum_7 = (lw_spectrum_7 + [0.0] * 7)[:7]
 
                 # Determine method/parameters
                 dist_spin = self.table.cellWidget(row, 4)
                 method_combo = self.table.cellWidget(row, 5)
-                distance = float(dist_spin.value()) if isinstance(dist_spin, QDoubleSpinBox) else 10.0
-                method_text = method_combo.currentText() if isinstance(method_combo, QComboBox) else "Single Source (Eq27)"
+                distance = float(dist_spin.value()) if isinstance(dist_spin, QDoubleSpinBox) else None
+                method_text = method_combo.currentText() if isinstance(method_combo, QComboBox) else "Single Source"
+                method = 'single' if method_text.startswith("Single") else 'distributed'
 
                 # Persist current choices
                 try:
@@ -402,90 +384,69 @@ class HVACReceiverDialog(QDialog):
                         db_path = session.query(HVACPath).filter(HVACPath.id == getattr(path, 'id', None)).first()
                         if db_path:
                             db_path.receiver_distance_ft = distance
-                            db_path.receiver_method = 'single' if method_text.startswith("Single") else 'distributed'
+                            db_path.receiver_method = method
                             session.commit()
                     finally:
                         session.close()
                 except Exception:
                     pass
 
-                if method_text.startswith("Single"):
-                    # Use Equation 27 for small rooms by band
-                    res = self.room_calc.calculate_octave_band_spectrum(
-                        lw_spectrum=lw_spectrum_7,
-                        distance=distance,
-                        room_volume=max(room_volume, 1.0),
-                        method='equation_27',
-                    )
-                    lp_bands = res.get('sound_pressure_levels', [])
-                else:
-                    # Distributed array parameters
-                    lp_res = self.room_calc.calculate_distributed_array_spectrum(
-                        lw_single_spectrum=lw_spectrum_7,
-                        ceiling_height=float(self.ceiling_height_spin.value()),
-                        floor_area_per_diffuser=float(self.floor_area_spin.value()),
-                    )
-                    lp_bands = lp_res.get('sound_pressure_levels', [])
-
-                # Energy sum bands
-                for i in range(min(7, len(lp_bands))):
-                    combined_energy[i] += 10 ** (lp_bands[i] / 10.0)
+                corr = add_lp(path.name or f"Path {path.id}", term_spectrum, ReceiverRoomParams(
+                    volume_ft3=room_volume or None,
+                    distance_ft=distance,
+                    method=method,
+                    ceiling_height_ft=float(self.ceiling_height_spin.value()),
+                    floor_area_per_diffuser_ft2=float(self.floor_area_spin.value()),
+                ))
 
                 used_path_params.append({
                     'path_id': getattr(path, 'id', None),
-                    'method': 'single' if method_text.startswith('Single') else 'distributed',
+                    'method': method,
                     'distance_ft': distance,
+                    'equation': corr.equation if corr else None,
                 })
 
             # Process in-space noise sources (no duct path)
             ceiling_height = float(self.ceiling_height_spin.value())
-            floor_area = float(self.space.floor_area or 150)
+            floor_area = float(self.space.floor_area or 0.0)
             for src in self.space_noise_sources:
                 dba = float(src.base_noise_dba or 40.0)
-                distance = float(src.distance_to_receiver_ft or 10.0)
                 outlet_cfg = (src.outlet_configuration or "single").lower()
                 # Estimate Lw spectrum from dB(A) using typical_hvac shape
-                octave_data = self.engine.estimate_octave_bands_from_dba(dba, 'typical_hvac')
-                lw_8 = octave_data.to_list()
-                lw_spectrum_7 = [float(x) for x in lw_8[:7]]
-                if len(lw_spectrum_7) < 7:
-                    lw_spectrum_7 = (lw_spectrum_7 + [0.0] * 7)[:7]
-                if outlet_cfg == 'single':
-                    res = self.room_calc.calculate_octave_band_spectrum(
-                        lw_spectrum=lw_spectrum_7,
-                        distance=distance,
-                        room_volume=max(room_volume, 1.0),
-                        method='equation_27',
-                    )
-                    lp_bands = res.get('sound_pressure_levels', [])
-                else:
-                    num_outlets = max(1, int(src.num_outlets or 1))
-                    floor_area_per_outlet = floor_area / num_outlets
-                    lp_res = self.room_calc.calculate_distributed_array_spectrum(
-                        lw_single_spectrum=lw_spectrum_7,
-                        ceiling_height=ceiling_height,
-                        floor_area_per_diffuser=floor_area_per_outlet,
-                    )
-                    lp_bands = lp_res.get('sound_pressure_levels', [])
-                for i in range(min(7, len(lp_bands))):
-                    combined_energy[i] += 10 ** (lp_bands[i] / 10.0)
+                lw_8 = [float(x) for x in self.engine.estimate_octave_bands_from_dba(dba, 'typical_hvac').to_list()]
+                num_outlets = max(1, int(src.num_outlets or 1))
+                corr = add_lp(src.name or "In-space source", lw_8, ReceiverRoomParams(
+                    volume_ft3=room_volume or None,
+                    distance_ft=src.distance_to_receiver_ft,
+                    method='single' if outlet_cfg == 'single' else 'distributed',
+                    ceiling_height_ft=ceiling_height,
+                    floor_area_per_diffuser_ft2=(floor_area / num_outlets) if floor_area > 0 else None,
+                ))
                 used_space_source_params.append({
                     'source_id': getattr(src, 'id', None),
                     'name': src.name,
                     'method': outlet_cfg,
-                    'distance_ft': distance,
+                    'distance_ft': src.distance_to_receiver_ft,
                     'num_outlets': getattr(src, 'num_outlets', None),
+                    'equation': corr.equation if corr else None,
                 })
 
-            # Convert back to dB spectrum
-            combined_spectrum_7 = [0.0] * 7
-            for i, energy in enumerate(combined_energy):
-                combined_spectrum_7[i] = 10 * (0.0 if energy <= 0 else __import__('math').log10(energy))
+            notes_html = ""
+            if notes:
+                notes_html = "<p><b>Notes:</b><br>" + "<br>".join(notes) + "</p>"
 
-            # Pad to 8 bands for engine utilities
-            spectrum_8 = combined_spectrum_7 + [0.0]
-            total_dba = self.engine._calculate_dba_from_spectrum(spectrum_8)
-            nc_rating = self.engine._calculate_nc_rating(spectrum_8)
+            if contributions == 0:
+                self.results_text.setHtml(
+                    "<h3>Combined Receiver Background Noise</h3>"
+                    "<p><i>No source could be converted to room sound pressure.</i></p>" + notes_html)
+                self._latest_results = None
+                self.save_btn.setEnabled(False)
+                return
+
+            # Convert back to dB spectrum
+            combined_spectrum_8 = [10 * math.log10(e) if e > 0 else 0.0 for e in combined_energy]
+            total_dba = self.engine._calculate_dba_from_spectrum(combined_spectrum_8)
+            nc_rating = self.engine._calculate_nc_rating(combined_spectrum_8)
 
             target_nc = int(self.target_nc_spin.value())
             meets = nc_rating <= target_nc
@@ -496,13 +457,14 @@ class HVACReceiverDialog(QDialog):
             html += f"<b>Status:</b> {'✅ Meets target' if meets else '❌ Above target'}</p>"
 
             # Show band table
-            freqs = [63, 125, 250, 500, 1000, 2000, 4000]
+            freqs = [63, 125, 250, 500, 1000, 2000, 4000, 8000]
             html += "<table border='1' cellpadding='4'><tr><th>Hz</th>" + ''.join(
                 f"<th>{f}</th>" for f in freqs
             ) + "</tr>"
             html += "<tr><td>LP (dB)</td>" + ''.join(
-                f"<td>{v:.1f}</td>" for v in combined_spectrum_7
+                f"<td>{v:.1f}</td>" for v in combined_spectrum_8
             ) + "</tr></table>"
+            html += notes_html
 
             self.results_text.setHtml(html)
 
@@ -512,7 +474,8 @@ class HVACReceiverDialog(QDialog):
                 'nc_rating': nc_rating,
                 'total_dba': float(total_dba),
                 'meets_target': bool(meets),
-                'spectrum_7': combined_spectrum_7,
+                'spectrum_7': combined_spectrum_8[:7],  # stored columns cover 63 Hz to 4 kHz
+                'spectrum_8': combined_spectrum_8,
                 'room_volume': room_volume,
                 'distributed_ceiling_height': float(self.ceiling_height_spin.value()),
                 'distributed_floor_area_per_diffuser': float(self.floor_area_spin.value()),

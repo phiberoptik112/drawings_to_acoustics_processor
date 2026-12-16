@@ -218,6 +218,14 @@ class ExcelExporter:
                 ws[f'B{row}'] = f"NC-{min_nc} to NC-{max_nc}"
                 ws[f'A{row}'].font = self.subheader_font
                 row += 1
+
+                uncorrected = [p for p in hvac_paths if p.calculated_nc and p.nc_basis != 'Lp']
+                if uncorrected:
+                    ws[f'A{row}'] = "Paths with uncorrected NC"
+                    ws[f'B{row}'] = (f"{len(uncorrected)} of {len(nc_values)}: rated on terminal sound power "
+                                     "(receiver room data missing)")
+                    ws[f'A{row}'].font = self.subheader_font
+                    row += 1
         
         # Auto-size columns
         self.auto_size_columns(ws)
@@ -355,8 +363,8 @@ class ExcelExporter:
         # Headers
         headers = [
             "Path Name", "Path Type", "Description", "Target Space",
-            "Calculated Noise (dB)", "NC Rating", "Segment Count",
-            "Total Length (ft)", "Created Date"
+            "Calculated Noise (dBA)", "NC Rating", "Segment Count",
+            "Total Length (ft)", "Created Date", "Noise / NC Basis"
         ]
         
         row = 1
@@ -378,7 +386,8 @@ class ExcelExporter:
                 path.calculated_nc or 0,
                 len(path.segments),
                 total_length,
-                path.created_date.strftime("%Y-%m-%d") if path.created_date else ""
+                path.created_date.strftime("%Y-%m-%d") if path.created_date else "",
+                "Room Lp" if path.nc_basis == 'Lp' else "Terminal Lw (uncorrected)",
             ]
             
             for col, value in enumerate(data, 1):
@@ -522,6 +531,13 @@ class ExcelExporter:
             50: "Industrial spaces"
         }
         
+        uncorrected_count = sum(1 for p in hvac_paths if p.calculated_nc and p.nc_basis != 'Lp')
+        if uncorrected_count:
+            row += 1
+            ws.cell(row=row, column=1, value=(
+                f"Note: {uncorrected_count} path(s) are rated on terminal sound power (uncorrected): "
+                "set the target space volume and receiver distance to get the room NC"))
+
         for nc_rating in sorted(nc_counts.keys()):
             row += 1
             count = nc_counts[nc_rating]
@@ -548,7 +564,7 @@ class ExcelExporter:
             for path in hvac_paths:
                 if path.calculated_nc and path.calculated_nc > 35:
                     row += 1
-                    issue = f"NC-{path.calculated_nc} exceeds typical comfort levels"
+                    issue = f"{path.nc_display()} exceeds typical comfort levels"
                     
                     if path.calculated_nc > 45:
                         recommendation = "Major noise control required - consider equipment replacement and duct silencing"
@@ -557,7 +573,7 @@ class ExcelExporter:
                     else:
                         recommendation = "Consider acoustic lining and flexible connections"
                     
-                    data = [path.name, f"NC-{path.calculated_nc}", issue, recommendation]
+                    data = [path.name, path.nc_display(), issue, recommendation]
                     for col, value in enumerate(data, 1):
                         ws.cell(row=row, column=col, value=value)
         

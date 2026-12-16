@@ -16,7 +16,7 @@ import math
 from typing import List, Dict, Optional, Tuple
 from datetime import datetime
 
-from .receiver_room_sound_correction_calculations import ReceiverRoomSoundCorrection
+from .receiver_correction import ReceiverCorrectionResult, ReceiverRoomParams, apply_receiver_correction
 
 
 class RadiatedNoiseCalculator:
@@ -50,7 +50,6 @@ class RadiatedNoiseCalculator:
 
     def __init__(self):
         """Initialize the radiated noise calculator."""
-        self.shultz_calculator = ReceiverRoomSoundCorrection()
 
     def stc_to_tl(self, stc: int) -> List[float]:
         """
@@ -200,10 +199,12 @@ class RadiatedNoiseCalculator:
             transmitted_lw.append(transmitted)
 
         # Apply Shultz room correction
-        room_volume = getattr(receiver_space, 'volume', 10000) or 10000
-        receiver_lp = self._apply_shultz_correction(
-            transmitted_lw, distance_ft, room_volume
+        correction = self._apply_shultz_correction(
+            transmitted_lw, distance_ft, self._room_volume(receiver_space)
         )
+        if not correction.applied:
+            return self._uncorrected_result(source_lw_spectrum, transmitted_lw, correction.warnings)
+        receiver_lp = correction.lp_spectrum
 
         # Calculate NC and dBA
         nc_rating = self._calculate_nc_rating(receiver_lp)
@@ -256,10 +257,12 @@ class RadiatedNoiseCalculator:
             transmitted_lw.append(transmitted)
 
         # Apply Shultz room correction
-        room_volume = getattr(receiver_space, 'volume', 10000) or 10000
-        receiver_lp = self._apply_shultz_correction(
-            transmitted_lw, distance_ft, room_volume
+        correction = self._apply_shultz_correction(
+            transmitted_lw, distance_ft, self._room_volume(receiver_space)
         )
+        if not correction.applied:
+            return self._uncorrected_result(source_lw_spectrum, transmitted_lw, correction.warnings)
+        receiver_lp = correction.lp_spectrum
 
         # Calculate NC and dBA
         nc_rating = self._calculate_nc_rating(receiver_lp)
@@ -326,10 +329,12 @@ class RadiatedNoiseCalculator:
             transmitted_lw.append(max(0, lw - attn))
 
         # Apply Shultz room correction
-        room_volume = getattr(receiver_space, 'volume', 10000) or 10000
-        receiver_lp = self._apply_shultz_correction(
-            transmitted_lw, distance_to_receiver_ft, room_volume
+        correction = self._apply_shultz_correction(
+            transmitted_lw, distance_to_receiver_ft, self._room_volume(receiver_space)
         )
+        if not correction.applied:
+            return self._uncorrected_result(source_lw_spectrum, transmitted_lw, correction.warnings)
+        receiver_lp = correction.lp_spectrum
 
         # Calculate NC and dBA
         nc_rating = self._calculate_nc_rating(receiver_lp)
@@ -371,10 +376,12 @@ class RadiatedNoiseCalculator:
         transmitted_lw = source_lw_spectrum.copy()
 
         # Apply Shultz room correction
-        room_volume = getattr(receiver_space, 'volume', 10000) or 10000
-        receiver_lp = self._apply_shultz_correction(
-            transmitted_lw, distance_ft, room_volume
+        correction = self._apply_shultz_correction(
+            transmitted_lw, distance_ft, self._room_volume(receiver_space)
         )
+        if not correction.applied:
+            return self._uncorrected_result(source_lw_spectrum, transmitted_lw, correction.warnings)
+        receiver_lp = correction.lp_spectrum
 
         # Calculate NC and dBA
         nc_rating = self._calculate_nc_rating(receiver_lp)
@@ -487,39 +494,55 @@ class RadiatedNoiseCalculator:
 
         return spectrum
 
+    @staticmethod
+    def _room_volume(receiver_space) -> Optional[float]:
+        """Room volume in ft³ from the space, or None if it is unknown."""
+        volume = getattr(receiver_space, 'volume', None)
+        if volume:
+            return float(volume)
+        floor_area = getattr(receiver_space, 'floor_area', None)
+        height = getattr(receiver_space, 'ceiling_height', None)
+        if floor_area and height:
+            return float(floor_area) * float(height)
+        return None
+
+    @staticmethod
+    def _uncorrected_result(source_lw_spectrum: List[float], transmitted_lw: List[float],
+                            warnings: List[str]) -> Dict:
+        """Result for a contribution that could not be converted to room Lp."""
+        return {
+            'source_lw_spectrum': source_lw_spectrum,
+            'transmitted_lw_spectrum': transmitted_lw,
+            'receiver_lp_spectrum': [0.0] * 8,
+            'nc_contribution': None,
+            'dba_contribution': None,
+            'placement': None,
+            'error': '; '.join(warnings) or 'Receiver room correction not applied',
+            'warnings': list(warnings),
+        }
+
     def _apply_shultz_correction(
         self,
         lw_spectrum: List[float],
-        distance_ft: float,
-        room_volume: float,
-    ) -> List[float]:
+        distance_ft: Optional[float],
+        room_volume: Optional[float],
+    ) -> ReceiverCorrectionResult:
         """
-        Apply Shultz room correction to convert Lw to Lp.
-
-        Uses ASHRAE 2015 Chapter 48 equations.
+        Convert transmitted Lw to receiver Lp with the shared receiver room correction
+        (ASHRAE 2015 Ch. 48; equation chosen from the room volume).
 
         Args:
             lw_spectrum: 8-band sound power level spectrum
             distance_ft: Distance from source in feet
-            room_volume: Room volume in cubic feet
+            room_volume: Room volume in cubic feet (None if unknown)
 
         Returns:
-            8-band sound pressure level spectrum at receiver
+            ReceiverCorrectionResult; ``lp_spectrum`` is the 8-band receiver Lp when applied
         """
-        # Use 7-band calculation (excluding 8000 Hz for compatibility)
-        lw_7band = lw_spectrum[:7]
-
-        result = self.shultz_calculator.calculate_octave_band_spectrum(
-            lw_7band, distance_ft, room_volume, method='auto'
+        return apply_receiver_correction(
+            [float(x) for x in lw_spectrum],
+            ReceiverRoomParams(volume_ft3=room_volume, distance_ft=distance_ft, method='single'),
         )
-
-        lp_7band = result['sound_pressure_levels']
-
-        # Estimate 8000 Hz from 4000 Hz trend
-        delta = lp_7band[6] - lp_7band[5] if len(lp_7band) >= 7 else -2
-        lp_8000 = lp_7band[6] + delta if len(lp_7band) >= 7 else 0
-
-        return lp_7band + [lp_8000]
 
     def _calculate_nc_rating(self, lp_spectrum: List[float]) -> Optional[int]:
         """

@@ -210,8 +210,10 @@ class HVACPath(Base):
     path_type = Column(String(50), default='supply')  # 'supply', 'return', 'exhaust'
     
     # Calculated noise
-    calculated_noise = Column(Float)  # Final noise level at terminal
-    calculated_nc = Column(Float)     # NC rating
+    calculated_noise = Column(Float)  # dB(A): room Lp when nc_basis == 'Lp', otherwise terminal Lw
+    calculated_nc = Column(Float)     # NC rating (room NC from Lp when nc_basis == 'Lp')
+    nc_basis = Column(String(10))     # 'Lp' (receiver-corrected) or 'Lw' (terminal sound power); NULL = not recalculated since fix
+    terminal_lw_nc = Column(Float)    # NC rated on terminal sound power, kept for reference
     
     created_date = Column(DateTime, default=datetime.utcnow)
     modified_date = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -315,12 +317,24 @@ class HVACPath(Base):
             'path_type': self.path_type,
             'calculated_noise': self.calculated_noise,
             'calculated_nc': self.calculated_nc,
+            'nc_basis': self.nc_basis,
+            'terminal_lw_nc': self.terminal_lw_nc,
             'created_date': self.created_date.isoformat() if self.created_date else None,
             'modified_date': self.modified_date.isoformat() if self.modified_date else None,
             'receiver_distance_ft': self.receiver_distance_ft,
             'receiver_method': self.receiver_method,
             'element_sequence': self.element_sequence,
         }
+
+    def noise_display(self) -> str:
+        """dB(A) label for display, e.g. '38.2 dB(A)' or '52.0 dB(A) (terminal Lw)'."""
+        from calculations.receiver_correction import format_noise
+        return format_noise(self.calculated_noise, self.nc_basis)
+
+    def nc_display(self) -> str:
+        """NC label for display, e.g. 'NC-35' or 'NC-40 (uncorrected)'."""
+        from calculations.receiver_correction import format_nc
+        return format_nc(self.calculated_nc, self.nc_basis)
 
     def get_element_sequence(self) -> List[Dict]:
         """

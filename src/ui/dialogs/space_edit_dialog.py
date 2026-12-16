@@ -26,6 +26,7 @@ from data.partition_stc_standards import (
     get_minimum_stc, validate_stc_compliance
 )
 from calculations.rt60_calculator import RT60Calculator
+from calculations.receiver_correction import format_nc
 from ui.rt60_plot_widget import RT60PlotContainer
 from ui.dialogs.material_search_dialog import MaterialSearchDialog
 from ui.dialogs.space_noise_source_dialog import SpaceNoiseSourceDialog
@@ -1285,6 +1286,8 @@ class SpaceEditDialog(HelpMixin, QDialog):
                     'path_type': (p.path_type or "supply").capitalize(),
                     'calculated_noise': p.calculated_noise,
                     'calculated_nc': p.calculated_nc,
+                    'nc_display': p.nc_display(),
+                    'noise_display': p.noise_display(),
                     'project_id': p.project_id,
                 })
             session.close()
@@ -1297,10 +1300,10 @@ class SpaceEditDialog(HelpMixin, QDialog):
                 self.space_paths_table.setItem(row, 0, name_item)
                 self.space_paths_table.setItem(row, 1, QTableWidgetItem(pd['path_type']))
 
-                noise_text = f"{pd['calculated_noise']:.1f}" if pd['calculated_noise'] is not None else "—"
+                noise_text = pd['noise_display'].replace(" dB(A)", "") if pd['calculated_noise'] is not None else "—"
                 self.space_paths_table.setItem(row, 2, QTableWidgetItem(noise_text))
 
-                nc_text = f"NC {pd['calculated_nc']:.0f}" if pd['calculated_nc'] is not None else "—"
+                nc_text = pd['nc_display'] if pd['calculated_nc'] is not None else "—"
                 self.space_paths_table.setItem(row, 3, QTableWidgetItem(nc_text))
         except Exception as e:
             QMessageBox.critical(self, "Refresh Error", str(e))
@@ -1722,7 +1725,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
         for row, hp in enumerate(hvac_prox):
             self.adj_hvac_table.setItem(row, 0, QTableWidgetItem(hp.path_name))
             self.adj_hvac_table.setItem(row, 1, QTableWidgetItem(hp.path_type))
-            nc_str = f"NC-{hp.calculated_nc:.0f}" if hp.calculated_nc else "N/A"
+            nc_str = format_nc(hp.calculated_nc, hp.nc_basis) if hp.calculated_nc else "N/A"
             self.adj_hvac_table.setItem(row, 2, QTableWidgetItem(nc_str))
             self.adj_hvac_table.setItem(row, 3, QTableWidgetItem(f"{hp.gap_distance_ft:.2f} ft"))
             self.adj_hvac_table.setItem(row, 4, QTableWidgetItem(hp.classification.upper()))

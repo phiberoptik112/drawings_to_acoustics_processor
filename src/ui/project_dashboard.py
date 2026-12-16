@@ -69,6 +69,20 @@ class ProjectDashboard(HelpMixin, QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to load project:\n{str(e)}")
             self.close()
+            return
+
+        self._refresh_stale_path_nc()
+
+    def _refresh_stale_path_nc(self):
+        """Recalculate paths saved before the receiver room correction (nc_basis is NULL),
+        so stored NC values are room NC (Lp) rather than terminal sound power (Lw)."""
+        try:
+            from calculations.hvac_path_calculator import HVACPathCalculator
+            count = HVACPathCalculator(self.project_id).recalculate_paths_missing_nc_basis(self.project_id)
+            if count:
+                print(f"Recalculated {count} HVAC path(s) to apply receiver room correction")
+        except Exception as e:
+            print(f"Warning: could not refresh path NC values: {e}")
             
     def init_ui(self):
         """Initialize the user interface"""

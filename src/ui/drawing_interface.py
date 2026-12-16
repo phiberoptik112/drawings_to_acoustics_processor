@@ -2489,8 +2489,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     path_info += f"Segments: {len(_segments)}\n"
 
                     if hvac_path.calculated_noise:
-                        path_info += f"Terminal Noise: {hvac_path.calculated_noise:.1f} dB(A)\n"
-                        path_info += f"NC Rating: NC-{hvac_path.calculated_nc:.0f}\n\n"
+                        path_info += f"Noise Level: {hvac_path.noise_display()}\n"
+                        path_info += f"NC Rating: {hvac_path.nc_display()}\n\n"
                     else:
                         path_info += "Noise calculation pending\n\n"
 
@@ -3062,18 +3062,24 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 path_data = self.build_path_data_from_db(hvac_path)
                 
                 if path_data:
-                    # Calculate noise
-                    results = self.noise_calculator.calculate_hvac_path_noise(path_data)
+                    # Calculate noise (room NC from receiver Lp when room data is available)
+                    from calculations.hvac_path_calculator import build_receiver_params
+                    from calculations.receiver_correction import saved_noise_dba, format_noise, format_nc
+                    results = self.noise_calculator.calculate_hvac_path_noise(
+                        path_data, receiver=build_receiver_params(hvac_path, session))
                     
                     if results['calculation_valid']:
                         # Update database with results
-                        hvac_path.calculated_noise = results['terminal_noise']
+                        hvac_path.calculated_noise = saved_noise_dba(results)
                         hvac_path.calculated_nc = results['nc_rating']
+                        hvac_path.nc_basis = results.get('nc_basis', 'Lw')
+                        hvac_path.terminal_lw_nc = results.get('terminal_lw_nc')
                         
                         calculated_paths += 1
                         results_summary.append({
                             'name': hvac_path.name,
-                            'noise': results['terminal_noise'],
+                            'noise': saved_noise_dba(results),
+                            'basis': results.get('nc_basis', 'Lw'),
                             'nc': results['nc_rating']
                         })
             
@@ -3084,7 +3090,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
             if calculated_paths > 0:
                 summary_text = f"Calculated {calculated_paths} HVAC paths:\n\n"
                 for result in results_summary:
-                    summary_text += f"• {result['name']}: {result['noise']:.1f} dB(A), NC-{result['nc']}\n"
+                    summary_text += (f"• {result['name']}: {format_noise(result['noise'], result['basis'])}, "
+                                     f"{format_nc(result['nc'], result['basis'])}\n")
                 
                 QMessageBox.information(self, "HVAC Calculation Complete", summary_text)
             else:
@@ -3769,7 +3776,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Add noise info if available
         noise_info = ""
         if hvac_path.calculated_noise:
-            noise_info = f" [{hvac_path.calculated_noise:.1f} dB(A)]"
+            noise_info = f" [{hvac_path.noise_display()}]"
             
         return f"{hvac_path.name} ({path_type}) → {space_name}{noise_info}"
     
@@ -3781,8 +3788,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
         tooltip += f"Components: {len(hvac_path.segments) + 1 if hvac_path.segments else 0}\n"
         
         if hvac_path.calculated_noise:
-            tooltip += f"Noise Level: {hvac_path.calculated_noise:.1f} dB(A)\n"
-            tooltip += f"NC Rating: NC-{hvac_path.calculated_nc:.0f}" if hvac_path.calculated_nc else "NC Rating: Not calculated"
+            tooltip += f"Noise Level: {hvac_path.noise_display()}\n"
+            tooltip += f"NC Rating: {hvac_path.nc_display()}" if hvac_path.calculated_nc else "NC Rating: Not calculated"
         else:
             tooltip += "Noise: Not calculated"
             
@@ -4373,8 +4380,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
         info += f"Segments: {len(hvac_path.segments) if hvac_path.segments else 0}\n\n"
         
         if hvac_path.calculated_noise:
-            info += f"Calculated Noise: {hvac_path.calculated_noise:.1f} dB(A)\n"
-            info += f"NC Rating: NC-{hvac_path.calculated_nc:.0f}" if hvac_path.calculated_nc else "NC Rating: Not calculated"
+            info += f"Calculated Noise: {hvac_path.noise_display()}\n"
+            info += f"NC Rating: {hvac_path.nc_display()}" if hvac_path.calculated_nc else "NC Rating: Not calculated"
         else:
             info += "Noise: Not calculated"
         

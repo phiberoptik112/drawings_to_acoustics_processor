@@ -567,12 +567,13 @@ class ResultsWidget(QWidget):
             
             # Noise level
             noise_level = path.calculated_noise or 0
-            noise_item = QTableWidgetItem(f"{noise_level:.1f}")
+            noise_text = f"{noise_level:.1f}" if path.nc_basis == 'Lp' else f"{noise_level:.1f} (terminal Lw)"
+            noise_item = QTableWidgetItem(noise_text)
             self.hvac_table.setItem(row, 3, noise_item)
             
             # NC rating
             nc_rating = path.calculated_nc or 0
-            nc_item = QTableWidgetItem(f"NC-{nc_rating}")
+            nc_item = QTableWidgetItem(path.nc_display() if path.calculated_nc is not None else "N/A")
             if nc_rating > 45:
                 nc_item.setBackground(QColor(255, 200, 200))  # Light red
             elif nc_rating > 35:
@@ -624,7 +625,7 @@ class ResultsWidget(QWidget):
             
             # Measured NC
             measured_nc = path.calculated_nc or 0
-            self.nc_table.setItem(row, 1, QTableWidgetItem(f"NC-{measured_nc}"))
+            self.nc_table.setItem(row, 1, QTableWidgetItem(path.nc_display() if path.calculated_nc is not None else "N/A"))
             
             # Required NC (simplified - would need space type info)
             required_nc = 35  # Default office requirement
@@ -810,7 +811,7 @@ class ResultsWidget(QWidget):
                 issues.append(f"HVAC Path '{path.name}': No noise calculation")
                 recommendations.append(f"Calculate noise for HVAC path '{path.name}' using path analysis tools")
             elif path.calculated_nc and path.calculated_nc > 35:
-                issues.append(f"HVAC Path '{path.name}': High NC rating (NC-{path.calculated_nc})")
+                issues.append(f"HVAC Path '{path.name}': High NC rating ({path.nc_display()})")
                 if path.calculated_nc > 45:
                     recommendations.append(f"Major noise control required for path '{path.name}' - consider equipment replacement")
                 else:

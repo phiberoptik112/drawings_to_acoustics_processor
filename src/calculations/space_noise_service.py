@@ -42,6 +42,9 @@ class NoiseCalculationResult:
     # New: radiated noise details
     radiated_contributions: List[RadiatedNoiseContribution] = field(default_factory=list)
     radiated_nc_total: Optional[float] = None
+    # Paths left out of the total because they could not be corrected to room Lp
+    paths_uncorrected: int = 0
+    warnings: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for backward compatibility"""
@@ -53,6 +56,9 @@ class NoiseCalculationResult:
         }
         if self.error:
             result['error'] = self.error
+        result['paths_uncorrected'] = self.paths_uncorrected
+        if self.warnings:
+            result['warnings'] = list(self.warnings)
         # Include radiated noise info
         if self.radiated_contributions:
             result['radiated_contributions'] = [
@@ -104,18 +110,27 @@ class SpaceNoiseService:
         """
         total_energy_by_freq = {freq: 0.0 for freq in STANDARD_BANDS}
         paths_analyzed = 0
+        paths_uncorrected = 0
+        warnings: List[str] = []
         radiated_contributions = []
         has_any_source = False
 
-        # 1. Calculate HVAC path (duct-borne) noise
+        # 1. Calculate HVAC path (duct-borne) noise as receiver-room Lp, so it adds
+        #    to the radiated contributions (also Lp) as the same quantity.
         if space.hvac_paths:
             has_any_source = True
             for path in space.hvac_paths:
                 try:
-                    spectrum = self._calculate_path_spectrum(path)
+                    path_warnings: List[str] = []
+                    spectrum = self._calculate_path_spectrum(path, path_warnings)
                     if spectrum:
                         self._accumulate_energy(total_energy_by_freq, spectrum)
                         paths_analyzed += 1
+                    else:
+                        paths_uncorrected += 1
+                        name = getattr(path, 'name', None) or f"Path {getattr(path, 'id', '?')}"
+                        reason = "; ".join(path_warnings) or "calculation failed"
+                        warnings.append(f"{name} left out of space total: {reason}")
                 except Exception as e:
                     logger.error(f"Error calculating noise for path {getattr(path, 'id', '?')}: {e}")
                     continue
@@ -141,6 +156,17 @@ class SpaceNoiseService:
                 error='No HVAC paths or radiated noise sources found serving this space'
             )
 
+        if paths_analyzed == 0 and not radiated_contributions and paths_uncorrected:
+            return NoiseCalculationResult(
+                nc_rating=None,
+                sound_pressure_levels={},
+                paths_analyzed=0,
+                success=False,
+                error='No path could be corrected to room sound pressure: receiver room data missing',
+                paths_uncorrected=paths_uncorrected,
+                warnings=warnings,
+            )
+
         # Convert energy back to dB SPL
         final_sound_levels = self._energy_to_db(total_energy_by_freq)
 
@@ -163,6 +189,8 @@ class SpaceNoiseService:
             success=True,
             radiated_contributions=radiated_contributions,
             radiated_nc_total=radiated_nc,
+            paths_uncorrected=paths_uncorrected,
+            warnings=warnings,
         )
 
     def _calculate_radiated_contributions(self, space) -> Optional[Dict[str, Any]]:
@@ -307,19 +335,25 @@ class SpaceNoiseService:
 
         return contributions, total_energy
 
-    def _calculate_path_spectrum(self, path) -> Optional[List[float]]:
-        """Calculate the octave band spectrum for a single HVAC path.
+    def _calculate_path_spectrum(self, path, warnings: Optional[List[str]] = None) -> Optional[List[float]]:
+        """Calculate the receiver-room sound pressure (Lp) spectrum for one HVAC path.
 
         Args:
             path: HVACPath model instance
+            warnings: Optional list that receives the reason when no Lp is returned
 
         Returns:
-            List of 8 octave band levels, or None if calculation fails
+            List of 8 octave band Lp levels, or None if the path could not be
+            calculated or corrected to room Lp (terminal Lw is never returned).
         """
         from models import get_session
         from sqlalchemy.orm import selectinload
         from models.hvac import HVACPath, HVACSegment
+        from calculations.hvac_path_calculator import build_receiver_params
 
+        if warnings is None:
+            warnings = []
+        receiver_params = None
         session = get_session()
         try:
             # Eager-load all required relationships
@@ -330,10 +364,13 @@ class SpaceNoiseService:
                     selectinload(HVACPath.segments).selectinload(HVACSegment.from_component),
                     selectinload(HVACPath.segments).selectinload(HVACSegment.to_component),
                     selectinload(HVACPath.primary_source),
+                    selectinload(HVACPath.target_space),
                 )
                 .filter(HVACPath.id == getattr(path, 'id', None))
                 .first()
             )
+            if db_path is not None:
+                receiver_params = build_receiver_params(db_path, session)
         finally:
             try:
                 session.close()
@@ -348,8 +385,18 @@ class SpaceNoiseService:
         if not path_data:
             return None
 
-        calc = self.path_calculator.noise_calculator.calculate_hvac_path_noise(path_data)
-        return calc.get('octave_band_spectrum') or None
+        if receiver_params is None:
+            warnings.append("path has no target space")
+            return None
+
+        calc = self.path_calculator.noise_calculator.calculate_hvac_path_noise(path_data, receiver=receiver_params)
+        if not calc.get('calculation_valid', False):
+            warnings.append(calc.get('error') or "path calculation failed")
+            return None
+        if not calc.get('receiver_correction_applied'):
+            warnings.extend(w for w in (calc.get('warnings') or []) if 'receiver room data missing' in w)
+            return None
+        return calc.get('receiver_lp_spectrum') or None
 
     def _accumulate_energy(self, total_energy: Dict[int, float], spectrum: List[float]) -> None:
         """Accumulate energy from a spectrum into the total energy dict.

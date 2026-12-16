@@ -488,8 +488,8 @@ class HVACManagementWidget(QWidget):
         html += f"<b>Segments:</b> {len(self.current_path.segments)}<br>"
         
         if self.current_path.calculated_noise:
-            html += f"<b>Calculated Noise:</b> {self.current_path.calculated_noise:.1f} dB(A)<br>"
-            html += f"<b>NC Rating:</b> NC-{self.current_path.calculated_nc:.0f}"
+            html += f"<b>Calculated Noise:</b> {self.current_path.noise_display()}<br>"
+            html += f"<b>NC Rating:</b> {self.current_path.nc_display()}"
         
         if self.current_path.description:
             html += f"<br><br><b>Description:</b><br>{self.current_path.description}"

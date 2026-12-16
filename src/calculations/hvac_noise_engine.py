@@ -36,7 +36,7 @@ from .flex_duct_calculations import FlexDuctCalculator
 from .elbow_turning_vane_generated_noise_calculations import ElbowTurningVaneCalculator
 from .junction_elbow_generated_noise_calculations import JunctionElbowNoiseCalculator, JunctionType
 from .rectangular_elbows_calculations import RectangularElbowsCalculator
-from .receiver_room_sound_correction_calculations import ReceiverRoomSoundCorrection
+from .receiver_correction import ReceiverRoomParams, apply_receiver_correction, UNCORRECTED_WARNING
 from .end_reflection_loss import erl_from_equation, erl_from_table_flush, compute_effective_diameter_rectangular
 # Note: Unlined rectangular duct calculations are handled by RectangularDuctCalculator.get_unlined_attenuation()
 
@@ -142,6 +142,18 @@ class PathResult:
     error_message: Optional[str] = None
     # Optional detailed debug log with per-element spectra and NC transitions
     debug_log: Optional[List[Dict]] = None
+    # NC basis: 'Lp' when nc_rating is the room NC (receiver correction applied),
+    # 'Lw' when it is rated on terminal sound power (receiver data missing).
+    nc_basis: str = 'Lw'
+    # Terminal sound power, kept for reference (octave_band_spectrum is also terminal Lw)
+    terminal_lw_spectrum: Optional[List[float]] = None
+    terminal_lw_dba: Optional[float] = None
+    terminal_lw_nc: Optional[int] = None
+    # Receiver room sound pressure (ASHRAE Ch. 48, Eq. 27-29)
+    receiver_lp_spectrum: Optional[List[float]] = None
+    receiver_lp_dba: Optional[float] = None
+    receiver_correction_applied: bool = False
+    receiver_equation: Optional[str] = None
 
 
 class HVACNoiseEngine:
@@ -160,20 +172,23 @@ class HVACNoiseEngine:
         self.flex_calc = FlexDuctCalculator()
         self.elbow_calc = ElbowTurningVaneCalculator()
         self.junction_calc = JunctionElbowNoiseCalculator()
-        self.room_calc = ReceiverRoomSoundCorrection()
         # Note: unlined_rect_calc functionality integrated into rectangular_calc
         self.rect_elbows_calc = RectangularElbowsCalculator()
         
     def calculate_path_noise(self, path_elements: List[PathElement], 
                            path_id: str = "path_1",
                            debug: bool = False,
-                           origin: str = "user") -> PathResult:
+                           origin: str = "user",
+                           receiver: Optional[ReceiverRoomParams] = None) -> PathResult:
         """
         Calculate complete noise transmission through HVAC path
         
         Args:
             path_elements: List of PathElement objects defining the path
             path_id: Unique identifier for the path
+            receiver: Receiver room data. When given, the terminal Lw is converted to
+                room Lp and nc_rating is the room NC (nc_basis='Lp'). Otherwise
+                nc_rating is rated on terminal Lw (nc_basis='Lw') with a warning.
             
         Returns:
             PathResult with complete analysis
@@ -726,8 +741,26 @@ class HVACNoiseEngine:
                 if element_result.get('attenuation_dba'):
                     total_attenuation_dba += element_result['attenuation_dba']
             
-            # Calculate NC rating
-            nc_rating = self._calculate_nc_rating(current_spectrum)
+            # NC on terminal sound power (kept for reference)
+            terminal_lw_spectrum = list(current_spectrum)
+            terminal_lw_nc = self._calculate_nc_rating(terminal_lw_spectrum)
+            nc_rating = terminal_lw_nc
+            nc_basis = 'Lw'
+
+            # Receiver room correction: terminal Lw -> room Lp
+            receiver_result = None
+            if receiver is None:
+                warnings_list.append(UNCORRECTED_WARNING)
+            else:
+                try:
+                    receiver_result = apply_receiver_correction(terminal_lw_spectrum, receiver)
+                except ValueError as exc:
+                    warnings_list.append(f"{UNCORRECTED_WARNING} ({exc})")
+                if receiver_result is not None:
+                    warnings_list.extend(receiver_result.warnings)
+                    if receiver_result.applied:
+                        nc_rating = receiver_result.nc_rating
+                        nc_basis = 'Lp'
             
             if debug_export_enabled:
                 print(f"\nDEBUG_ENGINE: Final calculation results:")
@@ -737,7 +770,7 @@ class HVACNoiseEngine:
                 print(f"DEBUG_ENGINE:   Source dBA: {source_dba:.1f}")
                 print(f"DEBUG_ENGINE:   Terminal dBA: {current_dba:.1f}")
                 print(f"DEBUG_ENGINE:   Total attenuation: {total_attenuation_dba:.1f}")
-                print(f"DEBUG_ENGINE:   NC rating: {nc_rating}")
+                print(f"DEBUG_ENGINE:   NC rating: {nc_rating} (basis={nc_basis}, terminal Lw NC={terminal_lw_nc})")
                 print(f"DEBUG_ENGINE:   Final spectrum: {[f'{x:.1f}' for x in current_spectrum]}")
                 print(f"DEBUG_ENGINE:   Element results count: {len(element_results)}")
                 print(f"DEBUG_ENGINE:   Warnings: {warnings_list}")
@@ -780,7 +813,15 @@ class HVACNoiseEngine:
                 element_results=element_results,
                 warnings=warnings_list,
                 calculation_valid=True,
-                debug_log=debug_steps if debug else None
+                debug_log=debug_steps if debug else None,
+                nc_basis=nc_basis,
+                terminal_lw_spectrum=terminal_lw_spectrum,
+                terminal_lw_dba=current_dba,
+                terminal_lw_nc=terminal_lw_nc,
+                receiver_lp_spectrum=(receiver_result.lp_spectrum if receiver_result and receiver_result.applied else None),
+                receiver_lp_dba=(receiver_result.lp_dba if receiver_result and receiver_result.applied else None),
+                receiver_correction_applied=bool(receiver_result and receiver_result.applied),
+                receiver_equation=(receiver_result.equation if receiver_result else None),
             )
             
         except PathElementError as e:
@@ -1540,15 +1581,7 @@ class HVACNoiseEngine:
                     print(f"DEBUG_ERL: WARNING - No valid duct dimensions for ERL calculation")
                     print(f"DEBUG_ERL: Element width={width_in}, height={height_in}, diameter={diameter_in}")
 
-            # 2) Optional receiver room correction metadata (non-blocking)
-            try:
-                if element.room_volume > 0 and element.room_absorption > 0:
-                    result['room_correction_available'] = True
-                    result['room_volume'] = element.room_volume
-                    result['room_absorption'] = element.room_absorption
-            except Exception:
-                pass
-                
+
         except Exception as e:
             result['error'] = f"Terminal calculation error: {str(e)}"
             if debug_export_enabled:
@@ -1705,9 +1738,13 @@ class HVACNoiseEngine:
     # Provides backward compatibility with the old NoiseCalculator interface
     # ============================================================================
     
-    def calculate_hvac_path_noise(self, path_data: Dict, debug: bool = False, origin: str = "user", path_id: Optional[str] = None) -> Dict:
+    def calculate_hvac_path_noise(self, path_data: Dict, debug: bool = False, origin: str = "user",
+                                  path_id: Optional[str] = None,
+                                  receiver: Optional[ReceiverRoomParams] = None) -> Dict:
         """
         Legacy API: Calculate noise transmission through an HVAC path from source to terminal
+
+        Pass ``receiver`` to get the room NC (from Lp); see calculate_path_noise.
         
         Args:
             path_data: Dictionary containing path information including:
@@ -1739,7 +1776,8 @@ class HVACNoiseEngine:
                         print(f"DEBUG_HNE_LEGACY:     Source octave_bands: {elem.octave_band_levels}")
             
             # Use the main calculation method
-            result = self.calculate_path_noise(path_elements, path_id=(path_id or "path_1"), debug=debug, origin=origin)
+            result = self.calculate_path_noise(path_elements, path_id=(path_id or "path_1"), debug=debug,
+                                               origin=origin, receiver=receiver)
             
             if debug_export_enabled:
                 print(f"DEBUG_HNE_LEGACY: Engine returned - valid: {result.calculation_valid}, error: {result.error_message}")
@@ -2093,7 +2131,15 @@ class HVACNoiseEngine:
             'warnings': result.warnings,
             'error': result.error_message,
             'octave_band_spectrum': result.octave_band_spectrum,
-            'debug_log': getattr(result, 'debug_log', None)
+            'debug_log': getattr(result, 'debug_log', None),
+            'nc_basis': result.nc_basis,
+            'terminal_lw_spectrum': result.terminal_lw_spectrum,
+            'terminal_lw_dba': result.terminal_lw_dba,
+            'terminal_lw_nc': result.terminal_lw_nc,
+            'receiver_lp_spectrum': result.receiver_lp_spectrum,
+            'receiver_lp_dba': result.receiver_lp_dba,
+            'receiver_correction_applied': result.receiver_correction_applied,
+            'receiver_equation': result.receiver_equation,
         }
     
     def calculate_segment_attenuation(self, segment_data: Dict) -> Dict:
@@ -2642,9 +2688,10 @@ class NoiseCalculator:
         )
         self.hvac_engine = HVACNoiseEngine()
     
-    def calculate_hvac_path_noise(self, path_data: Dict, debug: bool = False, origin: str = "user", path_id: Optional[str] = None) -> Dict:
+    def calculate_hvac_path_noise(self, path_data: Dict, debug: bool = False, origin: str = "user",
+                                  path_id: Optional[str] = None, receiver=None) -> Dict:
         """Legacy wrapper: Calculate noise transmission through an HVAC path"""
-        return self.hvac_engine.calculate_hvac_path_noise(path_data, debug, origin, path_id)
+        return self.hvac_engine.calculate_hvac_path_noise(path_data, debug, origin, path_id, receiver=receiver)
     
     def calculate_segment_attenuation(self, segment_data: Dict) -> Dict:
         """Legacy wrapper: Calculate noise attenuation for a single duct segment"""
