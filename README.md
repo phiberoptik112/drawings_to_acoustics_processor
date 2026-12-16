@@ -580,16 +580,16 @@ Elements without a drawing set assignment appear in the "No Drawing Set" categor
 
 ```bash
 # Run comprehensive enhanced MVP tests
-python test_mvp.py
+python tests/test_mvp.py
 
 # Run HVAC integration tests
-python test_hvac_integration.py
+python tests/test_hvac_integration.py
 
 # Run drawing comparison tests
-python test_dialog_integration.py
+python tests/test_dialog_integration.py
 
 # Run development structure tests
-python test_structure.py
+python tests/test_structure.py
 ```
 
 ## Technical Details

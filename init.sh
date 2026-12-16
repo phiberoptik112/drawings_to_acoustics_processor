@@ -9,7 +9,7 @@ if [[ "${1:-}" == "setup" ]]; then
     echo "Running Enhanced Calculator Flow Tracer setup..."
 
     # Create tracer components if they don't exist
-    python "${SCRIPT_DIR}/scripts/setup_enhanced_tracer.py" || {
+    python "${SCRIPT_DIR}/scripts/dev/setup_enhanced_tracer.py" || {
         echo "Failed to setup enhanced tracer components" >&2
         exit 1
     }

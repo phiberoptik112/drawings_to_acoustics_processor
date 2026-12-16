@@ -39,7 +39,7 @@ pip install -r requirements.txt
 python src/main.py
 
 # Run MVP tests
-python test_mvp.py
+python tests/test_mvp.py
 ```
 
 **Virtual Environment Management:**
@@ -108,6 +108,9 @@ src/
     └── excel_exporter.py  # Professional Excel export
 materials/                 # External acoustic materials database
 └── acoustic_materials.db  # SQLite database with 1,339+ materials
+docs/                      # Design notes, guides, plans, fix summaries (see docs/README.md)
+tests/                     # Test suites; regression/ = fix checks, manual/ = interactive scripts
+scripts/                   # One-off utilities: migrations/, data/, debug/, dev/
 ```
 
 ## Core Features
@@ -157,16 +160,16 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 python src/main.py
 
 # Run comprehensive tests
-python test_mvp.py
+python tests/test_mvp.py
 
 # Development testing (components only)
-python src/test_structure.py
+python tests/test_structure.py
 
 # Additional test commands
-python test_hvac_integration.py    # HVAC integration tests
-python test_dialog_integration.py  # UI dialog tests
-python test_material_search.py     # Material search tests
-python test_space_drawing_integration.py  # Space drawing tests
+python tests/test_hvac_integration.py    # HVAC integration tests
+python tests/test_dialog_integration.py  # UI dialog tests
+python tests/test_material_search.py     # Material search tests
+python tests/test_space_drawing_integration.py  # Space drawing tests
 ```
 
 **Windows Deployment Commands:**
@@ -227,18 +230,18 @@ deploy.bat
 **Run Tests:**
 ```bash
 # Run comprehensive MVP test suite
-python test_mvp.py
+python tests/test_mvp.py
 
 # Run specific test categories
-python test_hvac_integration.py     # HVAC system integration
-python test_dialog_integration.py   # UI dialog functionality  
-python test_material_search.py      # Material search system
-python test_space_drawing_integration.py  # Space-drawing integration
-python test_structure.py            # Basic structure validation
+python tests/test_hvac_integration.py     # HVAC system integration
+python tests/test_dialog_integration.py   # UI dialog functionality  
+python tests/test_material_search.py      # Material search system
+python tests/test_space_drawing_integration.py  # Space-drawing integration
+python tests/test_structure.py            # Basic structure validation
 
 # Development testing (for debugging)
-python test_dialog_simulation.py    # Dialog behavior simulation
-python test_button_visibility.py    # UI button placement testing
+python tests/manual/test_dialog_simulation.py    # Dialog behavior simulation
+python tests/regression/test_button_visibility.py    # UI button placement testing
 ```
 
 ## Implementation Status
@@ -291,11 +294,12 @@ python test_button_visibility.py    # UI button placement testing
 - Segment fitting management and visibility (`src/models/hvac.py`)
 
 **Development Files and Documentation:**
-- `HVAC_PATH_ISSUES_ANALYSIS_2025.md` - Current HVAC pathing issues analysis
-- `DRAWING_OVERLAY_DEBUG_PLAN.md` - Drawing overlay debugging strategy
-- `HVAC_PATHING_IMPLEMENTATION.md` - HVAC pathing system documentation
-- `PATH_VISIBILITY_IMPLEMENTATION.md` - Path visibility system docs
-- `UI_WORKFLOW_REFACTOR_PLAN.md` - UI workflow improvement plans
+- `docs/README.md` - Index of all design notes, fix summaries and plans (see it before adding a new doc)
+- `docs/investigations/HVAC_PATH_ISSUES_ANALYSIS_2025.md` - Current HVAC pathing issues analysis
+- `docs/investigations/DRAWING_OVERLAY_DEBUG_PLAN.md` - Drawing overlay debugging strategy
+- `docs/features/HVAC_PATHING_IMPLEMENTATION.md` - HVAC pathing system documentation
+- `docs/features/PATH_VISIBILITY_IMPLEMENTATION.md` - Path visibility system docs
+- `docs/plans/UI_WORKFLOW_REFACTOR_PLAN.md` - UI workflow improvement plans
 
 **Debug Data Location:**
 - `debug_data/` - Contains test databases and debugging information
@@ -310,8 +314,8 @@ source venv/bin/activate  # or source .venv/bin/activate
 python src/main.py
 
 # Test specific UI components
-python test_button_structure.py     # Test UI button placement
-python test_dialog_simulation.py    # Simulate dialog interactions
+python tests/regression/test_button_structure.py     # Test UI button placement
+python tests/manual/test_dialog_simulation.py    # Simulate dialog interactions
 
 # Check database integrity
 python -c "from src.models.database import get_session; print('Database OK')"
