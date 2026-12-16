@@ -147,6 +147,7 @@ class HVACPathDialog(HelpMixin, QDialog):
         self.source_octave_bands = None  # list[float] | None
         self.source_noise_dba = None     # float | None
         self._selected_source_label = None
+        self._selected_source_unit_id = None  # MechanicalUnit id picked from the library
         
         self.init_ui()
         if self.is_editing:
@@ -2416,6 +2417,7 @@ class HVACPathDialog(HelpMixin, QDialog):
             self.source_octave_bands = bands
             self.source_noise_dba = dba
             self._selected_source_label = unit.name or unit.unit_type or "Mechanical Unit"
+            self._selected_source_unit_id = getattr(unit, 'id', None)
 
             # Persist selection on path when editing
             try:
@@ -2423,7 +2425,9 @@ class HVACPathDialog(HelpMixin, QDialog):
                     session = get_session()
                     db_path = session.query(HVACPath).filter(HVACPath.id == self.path.id).first()
                     if db_path:
-                        db_path.primary_source_id = getattr(unit, 'id', None)
+                        # A MechanicalUnit id belongs in primary_source_unit_id;
+                        # primary_source_id refers to hvac_components.
+                        db_path.primary_source_unit_id = getattr(unit, 'id', None)
                         session.commit()
                         self.path = db_path
                     session.close()
@@ -3222,6 +3226,8 @@ class HVACPathDialog(HelpMixin, QDialog):
                         # Update drawing set
                         drawing_set_id = self.drawing_set_combo.currentData()
                         db_path.drawing_set_id = drawing_set_id
+                        if self._selected_source_unit_id:
+                            db_path.primary_source_unit_id = self._selected_source_unit_id
                         
                         # Save element sequence
                         try:
@@ -3267,6 +3273,8 @@ class HVACPathDialog(HelpMixin, QDialog):
                         # Update drawing set
                         drawing_set_id = self.drawing_set_combo.currentData()
                         db_path.drawing_set_id = drawing_set_id
+                        if self._selected_source_unit_id:
+                            db_path.primary_source_unit_id = self._selected_source_unit_id
                         
                         # Persist current segment ordering and keep any edited geometry
                         try:
@@ -3323,7 +3331,8 @@ class HVACPathDialog(HelpMixin, QDialog):
                             path_type=self.type_combo.currentText(),
                             description=self.description_text.toPlainText(),
                             target_space_id=space_id,
-                            drawing_set_id=drawing_set_id
+                            drawing_set_id=drawing_set_id,
+                            primary_source_unit_id=self._selected_source_unit_id,
                         )
                         session.add(path)
                         session.flush()  # Get ID

@@ -41,6 +41,30 @@ from .end_reflection_loss import erl_from_equation, erl_from_table_flush, comput
 # Note: Unlined rectangular duct calculations are handled by RectangularDuctCalculator.get_unlined_attenuation()
 
 
+def branch_power_division_db(path_area: Optional[float] = None,
+                             other_area: Optional[float] = None,
+                             path_flow: Optional[float] = None,
+                             total_flow: Optional[float] = None) -> Tuple[float, Optional[str]]:
+    """Sound power reduction where a duct splits (ASHRAE HVAC Applications Ch. 48, branch power division).
+
+    Upstream sound power divides between the outlets of a junction in proportion to their areas:
+        dL = 10 * log10(A_path / (A_path + A_other))
+
+    When the size of the other outlet is unknown but the flows are, the split is estimated from
+    the flow ratio, 10 * log10(Q_path / Q_total). This equals the area form when the outlets run
+    at the same velocity.
+
+    Returns (reduction_db, method): reduction_db is >= 0 and is subtracted from the upstream spectrum;
+    method is 'area', 'flow', or None when there is not enough data (reduction 0).
+    """
+    if path_area and other_area and path_area > 0 and other_area > 0:
+        return -10.0 * math.log10(path_area / (path_area + other_area)), 'area'
+    if path_flow and total_flow and 0 < path_flow < total_flow:
+        return -10.0 * math.log10(path_flow / total_flow), 'flow'
+    return 0.0, None
+
+
+
 @dataclass
 class PathElement:
     """Standardized path element data structure"""
@@ -559,15 +583,40 @@ class HVACNoiseEngine:
                                 val = float(chosen[key])
                                 # Only include generated noise if it's above threshold
                                 if val > MIN_GENERATED_NOISE_THRESHOLD:
-                                    # Convert sound power level to generated noise level
-                                    # Add offset to convert to reasonable noise levels for combination
-                                    generated_noise = val + 50.0  # Offset to make values reasonable for noise combination
-                                    element_result['generated_spectrum'][k] = max(0.0, generated_noise)
+                                    # The calculator returns the junction's regenerated sound power
+                                    # (dB re 1e-12 W), which is combined with the path as-is.
+                                    element_result['generated_spectrum'][k] = max(0.0, val)
                                 else:
                                     element_result['generated_spectrum'][k] = 0.0
                         element_result['generated_dba'] = self._calculate_dba_from_spectrum(element_result['generated_spectrum'])
 
+                        # Branch power division: only part of the upstream sound power goes
+                        # down the outlet this path follows. The regenerated spectrum above is
+                        # already the power in that outlet, so the division applies to the
+                        # incoming spectrum only (the engine subtracts attenuation first).
+                        if explicit_branch_area > 0 and explicit_main_area > 0:
+                            follows_branch_arm = (which == 'branch_duct')
+                            division_db, division_method = branch_power_division_db(
+                                path_area=branch_area if follows_branch_arm else main_area,
+                                other_area=main_area if follows_branch_arm else branch_area,
+                            )
+                        else:
+                            division_db, division_method = branch_power_division_db(
+                                path_flow=downstream_flow, total_flow=upstream_flow,
+                            )
+                        element_result['branch_division_db'] = division_db
+                        element_result['branch_division_method'] = division_method
+                        if division_db > 0:
+                            element_result['attenuation_spectrum'] = [division_db] * NUM_OCTAVE_BANDS
+                            element_result['attenuation_dba'] = division_db
+                        else:
+                            warnings_list.append(
+                                f"Junction {element.element_id}: branch power division not applied "
+                                f"(enter branch and main continuation sizes, or upstream/downstream flows)"
+                            )
+
                         if debug_export_enabled:
+                            print(f"DEBUG_ENGINE:     Branch power division: {division_db:.2f} dB (method={division_method})")
                             print(f"DEBUG_ENGINE:     Junction generated noise A-weighted={element_result['generated_dba']:.2f} dB")
                             try:
                                 gen_vals = element_result['generated_spectrum']
@@ -1426,9 +1475,8 @@ class HVACNoiseEngine:
                     val = float(junction_spectrum[band_key])
                     # Only include generated noise if it's above threshold
                     if val > MIN_GENERATED_NOISE_THRESHOLD:
-                        # Convert sound power level to generated noise level
-                        generated_noise = val + 50.0  # Offset to make values reasonable for noise combination
-                        result['generated_spectrum'][i] = max(0.0, generated_noise)
+                        # Regenerated sound power (dB re 1e-12 W), used as-is
+                        result['generated_spectrum'][i] = max(0.0, val)
                     else:
                         result['generated_spectrum'][i] = 0.0
             

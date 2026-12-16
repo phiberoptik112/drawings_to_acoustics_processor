@@ -516,6 +516,13 @@ class PathDataBuilder:
         print("--------------------------------")
         # Keep a candidate source to use as last resort if equipment strategies fail
         src_candidate: Optional[Dict[str, Any]] = None
+        # Strategy 0: the library mechanical unit the user picked as the source
+        source_unit_id = getattr(hvac_path, 'primary_source_unit_id', None)
+        if source_unit_id:
+            unit = session.query(MechanicalUnit).filter(MechanicalUnit.id == source_unit_id).first()
+            if unit:
+                return self.source_builder.build_source_from_mechanical_unit(unit, hvac_path)
+
         # Strategy 1: Use explicit primary_source
         print("going into hvac_path to retrieve primary_source")
         source_comp = getattr(hvac_path, 'primary_source', None)
@@ -569,17 +576,6 @@ class PathDataBuilder:
             else:
                 src_candidate = src
         
-        # Strategy 2: Use linked mechanical unit
-        primary_source_id = getattr(hvac_path, 'primary_source_id', None)
-        print(f"DEBUG_SOURCE_BUILD: Strategy 2 - primary_source_id: {primary_source_id}")
-        if primary_source_id:
-            unit = session.query(MechanicalUnit).filter(
-                MechanicalUnit.id == primary_source_id
-            ).first()
-            print(f"DEBUG_SOURCE_BUILD: Found mechanical unit: {unit}")
-            if unit:
-                print(f"DEBUG_SOURCE_BUILD: Using Strategy 2 - mechanical unit")
-                return self.source_builder.build_source_from_mechanical_unit(unit, hvac_path)
         
         # Strategy 3: Use first segment's from_component
         print(f"DEBUG_SOURCE_BUILD: Strategy 3 - first segment from_component")
