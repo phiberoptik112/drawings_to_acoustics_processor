@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QListWidgetItem, QScrollArea, QSizePolicy, QSplitter,
                              QTableWidget, QTableWidgetItem, QHeaderView)
 from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtGui import QColor
 
 from models import get_session
 from models.database import get_hvac_session
@@ -25,6 +26,7 @@ from data.partition_stc_standards import (
     get_minimum_stc, validate_stc_compliance
 )
 from calculations.rt60_calculator import RT60Calculator
+from calculations.receiver_correction import format_nc
 from ui.rt60_plot_widget import RT60PlotContainer
 from ui.dialogs.material_search_dialog import MaterialSearchDialog
 from ui.dialogs.space_noise_source_dialog import SpaceNoiseSourceDialog
@@ -671,7 +673,100 @@ class SpaceEditDialog(HelpMixin, QDialog):
         
         geometry_group.setLayout(geometry_layout)
         layout.addWidget(geometry_group)
-        
+
+        # Ceiling Assembly for radiated noise
+        ceiling_group = QGroupBox("Ceiling Assembly (Radiated Noise)")
+        ceiling_layout = QFormLayout()
+
+        # Ceiling assembly type dropdown
+        self.ceiling_type_combo = QComboBox()
+        self.ceiling_type_combo.addItem("Mineral Fiber Lay-in", "mineral_fiber_lay_in")
+        self.ceiling_type_combo.addItem("Glass Fiber Lay-in", "glass_fiber_lay_in")
+        self.ceiling_type_combo.addItem("Gypsum Board", "gypsum_board")
+        self.ceiling_type_combo.addItem("Exposed Structure", "exposed_structure")
+        self.ceiling_type_combo.addItem("Roof Deck (for rooftop units)", "roof_deck")
+        self.ceiling_type_combo.addItem("Custom Values", "custom")
+        self.ceiling_type_combo.currentIndexChanged.connect(self._on_ceiling_type_changed)
+        ceiling_layout.addRow("Ceiling Type:", self.ceiling_type_combo)
+
+        # Custom ceiling attenuation values (hidden by default)
+        self.custom_ceiling_widget = QWidget()
+        custom_layout = QGridLayout()
+        custom_layout.setContentsMargins(0, 0, 0, 0)
+
+        # Labels for frequencies
+        custom_layout.addWidget(QLabel("125 Hz:"), 0, 0)
+        custom_layout.addWidget(QLabel("250 Hz:"), 0, 2)
+        custom_layout.addWidget(QLabel("500 Hz:"), 1, 0)
+        custom_layout.addWidget(QLabel("1000 Hz:"), 1, 2)
+        custom_layout.addWidget(QLabel("2000 Hz:"), 2, 0)
+        custom_layout.addWidget(QLabel("4000 Hz:"), 2, 2)
+
+        # Spin boxes for custom attenuation values
+        self.ceiling_attn_125 = QDoubleSpinBox()
+        self.ceiling_attn_125.setRange(0, 60)
+        self.ceiling_attn_125.setSuffix(" dB")
+        self.ceiling_attn_125.setValue(18)
+        custom_layout.addWidget(self.ceiling_attn_125, 0, 1)
+
+        self.ceiling_attn_250 = QDoubleSpinBox()
+        self.ceiling_attn_250.setRange(0, 60)
+        self.ceiling_attn_250.setSuffix(" dB")
+        self.ceiling_attn_250.setValue(19)
+        custom_layout.addWidget(self.ceiling_attn_250, 0, 3)
+
+        self.ceiling_attn_500 = QDoubleSpinBox()
+        self.ceiling_attn_500.setRange(0, 60)
+        self.ceiling_attn_500.setSuffix(" dB")
+        self.ceiling_attn_500.setValue(20)
+        custom_layout.addWidget(self.ceiling_attn_500, 1, 1)
+
+        self.ceiling_attn_1000 = QDoubleSpinBox()
+        self.ceiling_attn_1000.setRange(0, 60)
+        self.ceiling_attn_1000.setSuffix(" dB")
+        self.ceiling_attn_1000.setValue(26)
+        custom_layout.addWidget(self.ceiling_attn_1000, 1, 3)
+
+        self.ceiling_attn_2000 = QDoubleSpinBox()
+        self.ceiling_attn_2000.setRange(0, 60)
+        self.ceiling_attn_2000.setSuffix(" dB")
+        self.ceiling_attn_2000.setValue(31)
+        custom_layout.addWidget(self.ceiling_attn_2000, 2, 1)
+
+        self.ceiling_attn_4000 = QDoubleSpinBox()
+        self.ceiling_attn_4000.setRange(0, 60)
+        self.ceiling_attn_4000.setSuffix(" dB")
+        self.ceiling_attn_4000.setValue(36)
+        custom_layout.addWidget(self.ceiling_attn_4000, 2, 3)
+
+        self.custom_ceiling_widget.setLayout(custom_layout)
+        self.custom_ceiling_widget.setVisible(False)
+        ceiling_layout.addRow("", self.custom_ceiling_widget)
+
+        # Roof assembly STC (for rooftop units, hidden by default)
+        self.roof_stc_widget = QWidget()
+        roof_stc_layout = QHBoxLayout()
+        roof_stc_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.roof_stc_spin = QDoubleSpinBox()
+        self.roof_stc_spin.setRange(20, 70)
+        self.roof_stc_spin.setDecimals(0)
+        self.roof_stc_spin.setValue(35)
+        self.roof_stc_spin.setSuffix(" STC")
+        roof_stc_layout.addWidget(self.roof_stc_spin)
+
+        roof_stc_help = QLabel("(Sound Transmission Class of roof assembly)")
+        roof_stc_help.setStyleSheet("color: #7f8c8d; font-size: 10px;")
+        roof_stc_layout.addWidget(roof_stc_help)
+        roof_stc_layout.addStretch()
+
+        self.roof_stc_widget.setLayout(roof_stc_layout)
+        self.roof_stc_widget.setVisible(False)
+        ceiling_layout.addRow("Roof STC:", self.roof_stc_widget)
+
+        ceiling_group.setLayout(ceiling_layout)
+        layout.addWidget(ceiling_group)
+
         # Acoustic targets
         acoustic_group = QGroupBox("Acoustic Targets")
         acoustic_layout = QFormLayout()
@@ -999,7 +1094,90 @@ class SpaceEditDialog(HelpMixin, QDialog):
         
         # Connect selection change
         self.partitions_table.itemSelectionChanged.connect(self.on_partition_selection_changed)
-        
+
+        # --- Adjacency Detection Results ---
+        adj_group = QGroupBox("Adjacency Detection")
+        adj_layout = QVBoxLayout()
+
+        # Status bar
+        adj_status_row = QHBoxLayout()
+        self.adj_status_label = QLabel("Not computed")
+        self.adj_status_label.setStyleSheet("color: #757575; font-style: italic;")
+        adj_status_row.addWidget(self.adj_status_label)
+        adj_status_row.addStretch()
+        self.adj_recalculate_btn = QPushButton("Recalculate")
+        self.adj_recalculate_btn.setStyleSheet("""
+            QPushButton { background-color: #4caf50; color: white; border: none;
+                          padding: 4px 10px; border-radius: 3px; font-size: 11px; }
+            QPushButton:hover { background-color: #388e3c; }
+        """)
+        self.adj_recalculate_btn.clicked.connect(self._recalculate_adjacencies)
+        adj_status_row.addWidget(self.adj_recalculate_btn)
+        adj_layout.addLayout(adj_status_row)
+
+        # Warning banner (hidden by default)
+        self.adj_warning_label = QLabel("")
+        self.adj_warning_label.setWordWrap(True)
+        self.adj_warning_label.setStyleSheet("""
+            QLabel { background-color: #fff9c4; color: #f57f17; padding: 6px;
+                     border-radius: 3px; border: 1px solid #f9a825; }
+        """)
+        self.adj_warning_label.setVisible(False)
+        adj_layout.addWidget(self.adj_warning_label)
+
+        # Section 1: Same-Floor Space Adjacencies
+        self.adj_spaces_table = QTableWidget(0, 5)
+        self.adj_spaces_table.setHorizontalHeaderLabels([
+            "Adjacent Space", "Floor", "Gap Distance", "Shared Length", "Classification"
+        ])
+        self.adj_spaces_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.adj_spaces_table.setMaximumHeight(120)
+        self.adj_spaces_table.setSelectionBehavior(QTableWidget.SelectRows)
+        adj_layout.addWidget(QLabel("Same-Floor Space Adjacencies:"))
+        adj_layout.addWidget(self.adj_spaces_table)
+
+        # Section 2: Floor/Ceiling Space Adjacencies
+        self.adj_floor_ceiling_table = QTableWidget(0, 4)
+        self.adj_floor_ceiling_table.setHorizontalHeaderLabels([
+            "Adjacent Space", "Relationship", "Overlap Area (sq ft)", "Floor Label"
+        ])
+        self.adj_floor_ceiling_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.adj_floor_ceiling_table.setMaximumHeight(100)
+        self.adj_floor_ceiling_table.setSelectionBehavior(QTableWidget.SelectRows)
+        adj_layout.addWidget(QLabel("Floor/Ceiling Adjacencies:"))
+        adj_layout.addWidget(self.adj_floor_ceiling_table)
+
+        # Section 3: HVAC Path Proximity
+        self.adj_hvac_table = QTableWidget(0, 6)
+        self.adj_hvac_table.setHorizontalHeaderLabels([
+            "HVAC Path", "Type", "NC Rating", "Gap Distance", "Classification", "Risk"
+        ])
+        self.adj_hvac_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.adj_hvac_table.setMaximumHeight(120)
+        self.adj_hvac_table.setSelectionBehavior(QTableWidget.SelectRows)
+        adj_layout.addWidget(QLabel("HVAC Path Proximity:"))
+        adj_layout.addWidget(self.adj_hvac_table)
+
+        # Section 4: Point Source Proximity
+        self.adj_source_table = QTableWidget(0, 6)
+        self.adj_source_table.setHorizontalHeaderLabels([
+            "Source Name", "Type", "Gap Distance", "Lp at Gap", "NC Rating", "Risk"
+        ])
+        self.adj_source_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.adj_source_table.setMaximumHeight(120)
+        self.adj_source_table.setSelectionBehavior(QTableWidget.SelectRows)
+        adj_layout.addWidget(QLabel("Point Source Proximity:"))
+        adj_layout.addWidget(self.adj_source_table)
+
+        # Empty state
+        self.adj_empty_label = QLabel("No adjacency data. Click 'Recalculate' to analyze.")
+        self.adj_empty_label.setStyleSheet("color: #9e9e9e; font-style: italic; padding: 10px;")
+        self.adj_empty_label.setAlignment(Qt.AlignCenter)
+        adj_layout.addWidget(self.adj_empty_label)
+
+        adj_group.setLayout(adj_layout)
+        layout.addWidget(adj_group)
+
         widget.setLayout(layout)
         return widget
     
@@ -1108,6 +1286,8 @@ class SpaceEditDialog(HelpMixin, QDialog):
                     'path_type': (p.path_type or "supply").capitalize(),
                     'calculated_noise': p.calculated_noise,
                     'calculated_nc': p.calculated_nc,
+                    'nc_display': p.nc_display(),
+                    'noise_display': p.noise_display(),
                     'project_id': p.project_id,
                 })
             session.close()
@@ -1120,10 +1300,10 @@ class SpaceEditDialog(HelpMixin, QDialog):
                 self.space_paths_table.setItem(row, 0, name_item)
                 self.space_paths_table.setItem(row, 1, QTableWidgetItem(pd['path_type']))
 
-                noise_text = f"{pd['calculated_noise']:.1f}" if pd['calculated_noise'] is not None else "—"
+                noise_text = pd['noise_display'].replace(" dB(A)", "") if pd['calculated_noise'] is not None else "—"
                 self.space_paths_table.setItem(row, 2, QTableWidgetItem(noise_text))
 
-                nc_text = f"NC {pd['calculated_nc']:.0f}" if pd['calculated_nc'] is not None else "—"
+                nc_text = pd['nc_display'] if pd['calculated_nc'] is not None else "—"
                 self.space_paths_table.setItem(row, 3, QTableWidgetItem(nc_text))
         except Exception as e:
             QMessageBox.critical(self, "Refresh Error", str(e))
@@ -1473,6 +1653,123 @@ class SpaceEditDialog(HelpMixin, QDialog):
             }}
         """)
     
+    def _recalculate_adjacencies(self):
+        """Trigger the adjacency engine and populate tables for this space."""
+        if not self.space:
+            return
+        try:
+            from calculations.adjacency_engine import AdjacencyEngine
+            from models import get_session
+            from models.space import RoomBoundary
+
+            session = get_session()
+            boundary = session.query(RoomBoundary).filter_by(space_id=self.space.id).first()
+            if not boundary:
+                self.adj_status_label.setText("No room boundary found for this space.")
+                session.close()
+                return
+
+            engine = AdjacencyEngine(self.space.project_id)
+            results = engine.run_for_page(boundary.drawing_id, boundary.page_number)
+            session.close()
+            self._populate_adjacency_tables(results)
+        except Exception as e:
+            self.adj_status_label.setText(f"Error: {str(e)[:80]}")
+
+    def _populate_adjacency_tables(self, results):
+        """Populate the adjacency result tables with engine output."""
+        from PySide6.QtWidgets import QTableWidgetItem
+
+        space_id = self.space.id
+        has_data = False
+
+        # Show warnings
+        if results.warnings:
+            self.adj_warning_label.setText("\n".join(results.warnings))
+            self.adj_warning_label.setVisible(True)
+        else:
+            self.adj_warning_label.setVisible(False)
+
+        # Section 1: Same-floor space adjacencies
+        same_floor = [a for a in results.space_adjacencies
+                      if (a.space_a_id == space_id or a.space_b_id == space_id) and
+                      a.adjacency_direction == 'same_floor']
+        self.adj_spaces_table.setRowCount(len(same_floor))
+        for row, adj in enumerate(same_floor):
+            other_name = adj.space_b_name if adj.space_a_id == space_id else adj.space_a_name
+            self.adj_spaces_table.setItem(row, 0, QTableWidgetItem(other_name))
+            self.adj_spaces_table.setItem(row, 1, QTableWidgetItem(adj.floor_label or ""))
+            self.adj_spaces_table.setItem(row, 2, QTableWidgetItem(f"{adj.gap_distance_ft:.2f} ft"))
+            self.adj_spaces_table.setItem(row, 3, QTableWidgetItem(f"{adj.shared_length_ft:.1f} ft"))
+            self.adj_spaces_table.setItem(row, 4, QTableWidgetItem(adj.classification.upper()))
+            has_data = True
+
+        # Section 2: Floor/ceiling adjacencies
+        floor_ceil = [a for a in results.space_adjacencies
+                      if (a.space_a_id == space_id or a.space_b_id == space_id) and
+                      a.adjacency_direction == 'floor_ceiling']
+        self.adj_floor_ceiling_table.setRowCount(len(floor_ceil))
+        for row, adj in enumerate(floor_ceil):
+            other_name = adj.space_b_name if adj.space_a_id == space_id else adj.space_a_name
+            relationship = "Above" if adj.space_a_id == space_id else "Below"
+            self.adj_floor_ceiling_table.setItem(row, 0, QTableWidgetItem(other_name))
+            self.adj_floor_ceiling_table.setItem(row, 1, QTableWidgetItem(relationship))
+            self.adj_floor_ceiling_table.setItem(row, 2, QTableWidgetItem(f"{adj.shared_length_ft:.1f}"))
+            other_floor = adj.closest_edge_b.floor_label if adj.space_a_id == space_id else adj.closest_edge_a.floor_label
+            self.adj_floor_ceiling_table.setItem(row, 3, QTableWidgetItem(other_floor or ""))
+            has_data = True
+
+        # Section 3: HVAC proximity
+        hvac_prox = [h for h in results.hvac_proximities if h.space_id == space_id]
+        self.adj_hvac_table.setRowCount(len(hvac_prox))
+        for row, hp in enumerate(hvac_prox):
+            self.adj_hvac_table.setItem(row, 0, QTableWidgetItem(hp.path_name))
+            self.adj_hvac_table.setItem(row, 1, QTableWidgetItem(hp.path_type))
+            nc_str = format_nc(hp.calculated_nc, hp.nc_basis) if hp.calculated_nc else "N/A"
+            self.adj_hvac_table.setItem(row, 2, QTableWidgetItem(nc_str))
+            self.adj_hvac_table.setItem(row, 3, QTableWidgetItem(f"{hp.gap_distance_ft:.2f} ft"))
+            self.adj_hvac_table.setItem(row, 4, QTableWidgetItem(hp.classification.upper()))
+            risk_str = "RISK" if hp.risk_flag else "OK"
+            item = QTableWidgetItem(risk_str)
+            if hp.risk_flag:
+                item.setForeground(QColor(211, 47, 47))
+            self.adj_hvac_table.setItem(row, 5, item)
+            has_data = True
+
+        # Section 4: Point source proximity
+        src_prox = [p for p in results.point_source_proximities if p.space_id == space_id]
+        self.adj_source_table.setRowCount(len(src_prox))
+        for row, sp in enumerate(src_prox):
+            self.adj_source_table.setItem(row, 0, QTableWidgetItem(sp.source_name))
+            self.adj_source_table.setItem(row, 1, QTableWidgetItem(sp.placement_type))
+            self.adj_source_table.setItem(row, 2, QTableWidgetItem(f"{sp.gap_distance_ft:.2f} ft"))
+            # Compute overall Lp from spectrum
+            lp_str = "N/A"
+            if sp.calculated_lp_spectrum:
+                import math
+                total = sum(10 ** (v / 10.0) for v in sp.calculated_lp_spectrum.values())
+                if total > 0:
+                    lp_str = f"{10 * math.log10(total):.1f} dB"
+            self.adj_source_table.setItem(row, 3, QTableWidgetItem(lp_str))
+            nc_str = f"NC-{sp.calculated_nc:.0f}" if sp.calculated_nc else "N/A"
+            self.adj_source_table.setItem(row, 4, QTableWidgetItem(nc_str))
+            risk_str = "RISK" if sp.risk_flag else "OK"
+            item = QTableWidgetItem(risk_str)
+            if sp.risk_flag:
+                item.setForeground(QColor(211, 47, 47))
+            self.adj_source_table.setItem(row, 5, item)
+            has_data = True
+
+        # Update status and empty state
+        self.adj_status_label.setText(f"Last computed: {results.computed_at[:19]}")
+        self.adj_empty_label.setVisible(not has_data)
+
+        # Hide tables with no data
+        self.adj_spaces_table.setVisible(len(same_floor) > 0)
+        self.adj_floor_ceiling_table.setVisible(len(floor_ceil) > 0)
+        self.adj_hvac_table.setVisible(len(hvac_prox) > 0)
+        self.adj_source_table.setVisible(len(src_prox) > 0)
+
     def open_partition_library(self):
         """Open the partition types library dialog"""
         if not self.space or not self.space.project_id:
@@ -1646,7 +1943,30 @@ class SpaceEditDialog(HelpMixin, QDialog):
                 self.space_type_combo.setCurrentIndex(index)
             else:
                 self.space_type_combo.setCurrentText(space_type)
-        
+
+        # Load ceiling assembly properties for radiated noise
+        if hasattr(self, 'ceiling_type_combo'):
+            ceiling_type = getattr(self.space, 'ceiling_assembly_type', None) or 'mineral_fiber_lay_in'
+            index = self.ceiling_type_combo.findData(ceiling_type)
+            if index >= 0:
+                self.ceiling_type_combo.setCurrentIndex(index)
+            # Update visibility of custom/roof widgets
+            self._on_ceiling_type_changed(index)
+
+            # Load custom ceiling attenuation values if applicable
+            if ceiling_type == 'custom':
+                self.ceiling_attn_125.setValue(getattr(self.space, 'ceiling_attn_125', None) or 18)
+                self.ceiling_attn_250.setValue(getattr(self.space, 'ceiling_attn_250', None) or 19)
+                self.ceiling_attn_500.setValue(getattr(self.space, 'ceiling_attn_500', None) or 20)
+                self.ceiling_attn_1000.setValue(getattr(self.space, 'ceiling_attn_1000', None) or 26)
+                self.ceiling_attn_2000.setValue(getattr(self.space, 'ceiling_attn_2000', None) or 31)
+                self.ceiling_attn_4000.setValue(getattr(self.space, 'ceiling_attn_4000', None) or 36)
+
+            # Load roof STC if applicable
+            if ceiling_type == 'roof_deck':
+                roof_stc = getattr(self.space, 'roof_assembly_stc', None) or 35
+                self.roof_stc_spin.setValue(roof_stc)
+
         # Calculate initial volume
         self.calculate_volume()
         self.update_calculations_preview()
@@ -1856,7 +2176,17 @@ class SpaceEditDialog(HelpMixin, QDialog):
             self.update_calculations_preview()
         else:
             self.volume_label.setText("Not calculated")
-            
+
+    def _on_ceiling_type_changed(self, index):
+        """Handle ceiling type combo box change"""
+        ceiling_type = self.ceiling_type_combo.currentData()
+
+        # Show/hide custom ceiling attenuation widget
+        self.custom_ceiling_widget.setVisible(ceiling_type == 'custom')
+
+        # Show/hide roof STC widget
+        self.roof_stc_widget.setVisible(ceiling_type == 'roof_deck')
+
     def update_calculations_preview(self):
         """Update the calculations preview in the calculations tab"""
         floor_area = self.area_spin.value()
@@ -2080,7 +2410,35 @@ class SpaceEditDialog(HelpMixin, QDialog):
             space.location_in_project = self.location_combo.currentText().strip() or None
         if hasattr(self, 'space_type_combo'):
             space.space_type = self.space_type_combo.currentText().strip() or None
-        
+
+        # Save ceiling assembly properties for radiated noise
+        if hasattr(self, 'ceiling_type_combo'):
+            ceiling_type = self.ceiling_type_combo.currentData()
+            space.ceiling_assembly_type = ceiling_type
+
+            # Save custom ceiling attenuation values
+            if ceiling_type == 'custom':
+                space.ceiling_attn_125 = self.ceiling_attn_125.value()
+                space.ceiling_attn_250 = self.ceiling_attn_250.value()
+                space.ceiling_attn_500 = self.ceiling_attn_500.value()
+                space.ceiling_attn_1000 = self.ceiling_attn_1000.value()
+                space.ceiling_attn_2000 = self.ceiling_attn_2000.value()
+                space.ceiling_attn_4000 = self.ceiling_attn_4000.value()
+            else:
+                # Clear custom values when not using custom type
+                space.ceiling_attn_125 = None
+                space.ceiling_attn_250 = None
+                space.ceiling_attn_500 = None
+                space.ceiling_attn_1000 = None
+                space.ceiling_attn_2000 = None
+                space.ceiling_attn_4000 = None
+
+            # Save roof STC if using roof deck type
+            if ceiling_type == 'roof_deck':
+                space.roof_assembly_stc = int(self.roof_stc_spin.value())
+            else:
+                space.roof_assembly_stc = None
+
         # Store multiple materials using new system
         space.set_surface_materials(SurfaceType.CEILING, ceiling_materials, session)
         space.set_surface_materials(SurfaceType.WALL, wall_materials, session)

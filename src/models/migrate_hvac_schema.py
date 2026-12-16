@@ -102,6 +102,9 @@ def ensure_hvac_schema():
                 # Receiver analysis preferences
                 ("receiver_distance_ft", "REAL"),
                 ("receiver_method", "TEXT"),
+                # Receiver room correction: basis of calculated_nc and the terminal-Lw NC
+                ("nc_basis", "TEXT"),
+                ("terminal_lw_nc", "REAL"),
             ],
         )
 

@@ -540,7 +540,7 @@ class PathAnalysisPanel(QWidget):
                     'warnings': result.warnings if hasattr(result, 'warnings') else [],
                 }
 
-                self._apply_receiver_room_correction(path)
+                self._apply_receiver_room_correction(result)
             else:
                 self.calculation_results = {
                     'calculation_valid': False,
@@ -559,71 +559,22 @@ class PathAnalysisPanel(QWidget):
             }
             self._rebuild_diagram()
 
-    def _apply_receiver_room_correction(self, path: HVACPath):
-        """Apply Shultz-method receiver room correction (Lw -> Lp) using target Space properties."""
-        self.calculation_results['receiver_correction_applied'] = False
+    def _apply_receiver_room_correction(self, result):
+        """Copy the receiver room correction (Lw -> Lp) from the path result.
 
-        space = path.target_space
-        if not space:
+        The engine applies the correction (calculations.receiver_correction); this
+        panel only displays it, so it always matches every other screen.
+        """
+        applied = bool(getattr(result, 'receiver_correction_applied', False))
+        self.calculation_results['receiver_correction_applied'] = applied
+        self.calculation_results['nc_basis'] = getattr(result, 'nc_basis', 'Lw')
+        if not applied:
             return
-
-        # Extract the terminal Lw spectrum from the last path element
-        lw_spectrum_8 = self._get_terminal_lw_spectrum()
-        if not lw_spectrum_8 or len(lw_spectrum_8) < 7:
-            return
-
-        lw_spectrum_7 = [float(x) for x in lw_spectrum_8[:7]]
-
-        room_volume = float(space.volume or 0.0)
-        if room_volume <= 0 and space.floor_area and space.ceiling_height:
-            room_volume = float(space.floor_area * space.ceiling_height)
-        if room_volume <= 0:
-            return
-
-        distance = float(path.receiver_distance_ft or 10.0)
-        method = (path.receiver_method or 'single').lower()
-
-        try:
-            from calculations.receiver_room_sound_correction_calculations import ReceiverRoomSoundCorrection
-            from calculations.hvac_noise_engine import HVACNoiseEngine
-
-            room_calc = ReceiverRoomSoundCorrection()
-            engine = HVACNoiseEngine()
-
-            if method == 'distributed':
-                ceiling_height = float(space.ceiling_height or 10.0)
-                floor_area = float(space.floor_area or 150.0)
-                num_diffusers = max(1, int(getattr(space, 'num_diffusers', 1) or 1))
-                floor_area_per_diffuser = floor_area / num_diffusers
-                res = room_calc.calculate_distributed_array_spectrum(
-                    lw_single_spectrum=lw_spectrum_7,
-                    ceiling_height=ceiling_height,
-                    floor_area_per_diffuser=floor_area_per_diffuser,
-                )
-            else:
-                res = room_calc.calculate_octave_band_spectrum(
-                    lw_spectrum=lw_spectrum_7,
-                    distance=distance,
-                    room_volume=max(room_volume, 1.0),
-                    method='equation_27',
-                )
-
-            lp_bands = res.get('sound_pressure_levels', [])
-            if not lp_bands:
-                return
-
-            lp_spectrum_8 = list(lp_bands) + [0.0] * max(0, 8 - len(lp_bands))
-            receiver_lp_dba = engine._calculate_dba_from_spectrum(lp_spectrum_8)
-            receiver_nc = engine._calculate_nc_rating(lp_spectrum_8)
-
-            self.calculation_results['receiver_correction_applied'] = True
-            self.calculation_results['terminal_lw_dba'] = self.calculation_results['terminal_noise']
-            self.calculation_results['receiver_lp_dba'] = receiver_lp_dba
-            self.calculation_results['receiver_nc_rating'] = receiver_nc
-            self.calculation_results['receiver_lp_spectrum'] = lp_spectrum_8
-
-        except Exception as e:
-            print(f"DEBUG: Receiver room correction failed: {e}")
+        self.calculation_results['terminal_lw_dba'] = self.calculation_results['terminal_noise']
+        self.calculation_results['receiver_lp_dba'] = result.receiver_lp_dba
+        self.calculation_results['receiver_nc_rating'] = result.nc_rating
+        self.calculation_results['receiver_lp_spectrum'] = list(result.receiver_lp_spectrum or [])
+        self.calculation_results['receiver_equation'] = result.receiver_equation
 
     def _get_terminal_lw_spectrum(self) -> Optional[List[float]]:
         """Extract the terminal Lw octave band spectrum from the path element results."""
@@ -1079,6 +1030,7 @@ class PathAnalysisPanel(QWidget):
             if correction:
                 lp_line = f"Lp at Receiver: {self.calculation_results.get('receiver_lp_dba', 0):.1f} dB(A)\n"
             nc = self.calculation_results.get('receiver_nc_rating' if correction else 'nc_rating', 0) if self.calculation_results else 0
+            nc_suffix = "" if correction else " (uncorrected: receiver room data missing)"
             QMessageBox.information(
                 self, 
                 "Detailed Report", 
@@ -1086,7 +1038,7 @@ class PathAnalysisPanel(QWidget):
                 f"Path: {self.current_path.name if self.current_path else 'Unknown'}\n"
                 f"Lw at Terminal: {lw:.1f} dB(A)\n"
                 f"{lp_line}"
-                f"NC Rating: NC-{nc:.0f}"
+                f"NC Rating: NC-{nc:.0f}{nc_suffix}"
             )
     
     def _update_sequence_widget(self):
@@ -1248,6 +1200,15 @@ class PathAnalysisPanel(QWidget):
         if not terminal_spectrum or len(terminal_spectrum) < 8:
             return None
 
+        # NC limits apply to room sound pressure. Insertion loss shifts Lw and Lp
+        # equally, so the required IL is the Lp exceedance when Lp is known.
+        nc_basis = 'Lw'
+        if self.calculation_results.get('receiver_correction_applied'):
+            lp = self.calculation_results.get('receiver_lp_spectrum') or []
+            if len(lp) >= 8:
+                terminal_spectrum = lp
+                nc_basis = 'Lp'
+
         try:
             from calculations.nc_rating_analyzer import NCRatingAnalyzer
             nc_curves = NCRatingAnalyzer.NC_CURVES
@@ -1261,6 +1222,7 @@ class PathAnalysisPanel(QWidget):
                 'receiver_spectrum': list(terminal_spectrum),
                 'nc_limits': list(nc_limits),
                 'required_il': required_il,
+                'nc_basis': nc_basis,
             }
         except Exception:
             return None

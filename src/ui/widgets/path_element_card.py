@@ -359,7 +359,11 @@ class PathResultsSummary(QFrame):
             self.receiver_lp_label.setStyleSheet("color: #999;")
 
         self.attenuation_label.setText(f"Total Attenuation: {total_attenuation:+.1f} dB")
-        self.nc_label.setText(f"NC Rating: NC-{nc_rating:.0f}")
+        nc_suffix = "" if correction_applied else " (uncorrected)"
+        self.nc_label.setText(f"NC Rating: NC-{nc_rating:.0f}{nc_suffix}")
+        if not correction_applied:
+            self.nc_label.setToolTip("NC based on terminal sound power: set the target space's "
+                                     "volume and the receiver distance to get the room NC")
         
         if target_nc is not None:
             if nc_rating <= target_nc:

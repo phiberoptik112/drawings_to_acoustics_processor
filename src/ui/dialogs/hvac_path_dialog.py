@@ -1982,8 +1982,8 @@ class HVACPathDialog(HelpMixin, QDialog):
         summary += f"Segments: {segment_count}<br>"
         
         if self.path and self.path.calculated_noise:
-            summary += f"Calculated Noise: {self.path.calculated_noise:.1f} dB(A)<br>"
-            summary += f"NC Rating: NC-{self.path.calculated_nc:.0f}"
+            summary += f"Calculated Noise: {self.path.noise_display()}<br>"
+            summary += f"NC Rating: {self.path.nc_display()}"
         
         self.summary_label.setText(summary)
         # Keep diagram in sync with summary updates

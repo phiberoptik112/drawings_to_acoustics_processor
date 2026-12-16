@@ -67,7 +67,11 @@ class ResultsWidget(QWidget):
         # NC Analysis tab
         self.nc_tab = self.create_nc_analysis_tab()
         self.tab_widget.addTab(self.nc_tab, "NC Compliance")
-        
+
+        # Radiated Noise tab
+        self.radiated_tab = self.create_radiated_noise_tab()
+        self.tab_widget.addTab(self.radiated_tab, "Radiated Noise")
+
         # Issues & Recommendations tab
         self.issues_tab = self.create_issues_tab()
         self.tab_widget.addTab(self.issues_tab, "Issues & Recommendations")
@@ -265,10 +269,62 @@ class ResultsWidget(QWidget):
         
         nc_dist_group.setLayout(nc_dist_layout)
         layout.addWidget(nc_dist_group)
-        
+
         widget.setLayout(layout)
         return widget
-    
+
+    def create_radiated_noise_tab(self):
+        """Create radiated noise analysis tab"""
+        widget = QWidget()
+        layout = QVBoxLayout()
+
+        # Radiated noise by space table
+        self.radiated_table = QTableWidget()
+        self.radiated_table.setStyleSheet(
+            "QTableWidget { background-color: #1e1e1e; color: #e0e0e0; gridline-color: #3a3a3a; }"
+        )
+        self.radiated_table.setColumnCount(7)
+        self.radiated_table.setHorizontalHeaderLabels([
+            "Space Name", "Equipment", "Type", "Placement",
+            "NC Contribution", "dB(A)", "Status"
+        ])
+
+        layout.addWidget(QLabel("Radiated Noise from Equipment:"))
+        layout.addWidget(self.radiated_table)
+
+        # Equipment summary
+        equipment_group = QGroupBox("Equipment Radiated Noise Summary")
+        equipment_layout = QVBoxLayout()
+
+        self.radiated_summary_text = QTextEdit()
+        self.radiated_summary_text.setMaximumHeight(150)
+        self.radiated_summary_text.setReadOnly(True)
+        equipment_layout.addWidget(self.radiated_summary_text)
+
+        equipment_group.setLayout(equipment_layout)
+        layout.addWidget(equipment_group)
+
+        # Ceiling assembly overview
+        ceiling_group = QGroupBox("Space Ceiling Assemblies")
+        ceiling_layout = QVBoxLayout()
+
+        self.ceiling_table = QTableWidget()
+        self.ceiling_table.setStyleSheet(
+            "QTableWidget { background-color: #1e1e1e; color: #e0e0e0; gridline-color: #3a3a3a; }"
+        )
+        self.ceiling_table.setColumnCount(4)
+        self.ceiling_table.setHorizontalHeaderLabels([
+            "Space Name", "Ceiling Type", "Custom Attn.", "Roof STC"
+        ])
+        self.ceiling_table.setMaximumHeight(150)
+        ceiling_layout.addWidget(self.ceiling_table)
+
+        ceiling_group.setLayout(ceiling_layout)
+        layout.addWidget(ceiling_group)
+
+        widget.setLayout(layout)
+        return widget
+
     def create_issues_tab(self):
         """Create issues and recommendations tab"""
         widget = QWidget()
@@ -357,6 +413,9 @@ class ResultsWidget(QWidget):
 
             # Update NC analysis tab
             self.update_nc_analysis_tab(hvac_paths, spaces)
+
+            # Update radiated noise tab
+            self.update_radiated_noise_tab(spaces)
 
             # Update issues tab
             self.update_issues_tab(spaces, hvac_paths)
@@ -508,12 +567,13 @@ class ResultsWidget(QWidget):
             
             # Noise level
             noise_level = path.calculated_noise or 0
-            noise_item = QTableWidgetItem(f"{noise_level:.1f}")
+            noise_text = f"{noise_level:.1f}" if path.nc_basis == 'Lp' else f"{noise_level:.1f} (terminal Lw)"
+            noise_item = QTableWidgetItem(noise_text)
             self.hvac_table.setItem(row, 3, noise_item)
             
             # NC rating
             nc_rating = path.calculated_nc or 0
-            nc_item = QTableWidgetItem(f"NC-{nc_rating}")
+            nc_item = QTableWidgetItem(path.nc_display() if path.calculated_nc is not None else "N/A")
             if nc_rating > 45:
                 nc_item.setBackground(QColor(255, 200, 200))  # Light red
             elif nc_rating > 35:
@@ -565,7 +625,7 @@ class ResultsWidget(QWidget):
             
             # Measured NC
             measured_nc = path.calculated_nc or 0
-            self.nc_table.setItem(row, 1, QTableWidgetItem(f"NC-{measured_nc}"))
+            self.nc_table.setItem(row, 1, QTableWidgetItem(path.nc_display() if path.calculated_nc is not None else "N/A"))
             
             # Required NC (simplified - would need space type info)
             required_nc = 35  # Default office requirement
@@ -620,11 +680,117 @@ class ResultsWidget(QWidget):
         
         self.nc_distribution_text.setPlainText(dist_text)
     
+    def update_radiated_noise_tab(self, spaces):
+        """Update radiated noise analysis tab"""
+        from models import get_session
+        from models.radiated_noise import RadiatedNoisePath
+        from sqlalchemy.orm import joinedload
+
+        session = get_session()
+        try:
+            # Query all radiated noise paths for this project's spaces
+            space_ids = [s.id for s in spaces]
+            radiated_paths = []
+            if space_ids:
+                radiated_paths = session.query(RadiatedNoisePath).options(
+                    joinedload(RadiatedNoisePath.hvac_component),
+                    joinedload(RadiatedNoisePath.receiver_space)
+                ).filter(RadiatedNoisePath.receiver_space_id.in_(space_ids)).all()
+
+            # Update radiated noise table
+            self.radiated_table.setRowCount(len(radiated_paths))
+            total_radiated_nc = 0
+            radiated_count = 0
+
+            for row, rp in enumerate(radiated_paths):
+                space_name = rp.receiver_space.name if rp.receiver_space else f"Space {rp.receiver_space_id}"
+                comp = rp.hvac_component
+                comp_name = comp.name if comp else f"Component {rp.hvac_component_id}"
+                comp_type = comp.component_type if comp else "unknown"
+                placement = rp.resolved_placement or "auto"
+                nc_contrib = rp.nc_contribution
+                dba_contrib = rp.dba_contribution
+
+                # Determine status
+                status = "OK"
+                if nc_contrib and nc_contrib > 35:
+                    status = "Warning" if nc_contrib <= 45 else "High"
+
+                self.radiated_table.setItem(row, 0, QTableWidgetItem(space_name))
+                self.radiated_table.setItem(row, 1, QTableWidgetItem(comp_name))
+                self.radiated_table.setItem(row, 2, QTableWidgetItem(comp_type))
+                self.radiated_table.setItem(row, 3, QTableWidgetItem(placement))
+                self.radiated_table.setItem(row, 4, QTableWidgetItem(
+                    f"NC-{nc_contrib:.0f}" if nc_contrib else "--"
+                ))
+                self.radiated_table.setItem(row, 5, QTableWidgetItem(
+                    f"{dba_contrib:.1f}" if dba_contrib else "--"
+                ))
+
+                status_item = QTableWidgetItem(status)
+                if status == "High":
+                    status_item.setForeground(QColor("#e74c3c"))
+                elif status == "Warning":
+                    status_item.setForeground(QColor("#f39c12"))
+                else:
+                    status_item.setForeground(QColor("#27ae60"))
+                self.radiated_table.setItem(row, 6, status_item)
+
+                if nc_contrib:
+                    total_radiated_nc += nc_contrib
+                    radiated_count += 1
+
+            # Update summary
+            summary_lines = []
+            summary_lines.append(f"Total radiated noise paths: {len(radiated_paths)}")
+            if radiated_count > 0:
+                avg_nc = total_radiated_nc / radiated_count
+                summary_lines.append(f"Average NC contribution: NC-{avg_nc:.0f}")
+            else:
+                summary_lines.append("No radiated noise calculations available")
+
+            # Group by placement type
+            placement_counts = {}
+            for rp in radiated_paths:
+                p = rp.resolved_placement or "unknown"
+                placement_counts[p] = placement_counts.get(p, 0) + 1
+
+            if placement_counts:
+                summary_lines.append("\nBy placement type:")
+                for p, count in sorted(placement_counts.items()):
+                    summary_lines.append(f"  {p}: {count}")
+
+            self.radiated_summary_text.setPlainText("\n".join(summary_lines))
+
+            # Update ceiling assembly table
+            self.ceiling_table.setRowCount(len(spaces))
+            for row, space in enumerate(spaces):
+                ceiling_type = getattr(space, 'ceiling_assembly_type', None) or 'mineral_fiber_lay_in'
+                roof_stc = getattr(space, 'roof_assembly_stc', None)
+                has_custom = any([
+                    getattr(space, 'ceiling_attn_125', None),
+                    getattr(space, 'ceiling_attn_250', None),
+                    getattr(space, 'ceiling_attn_500', None),
+                ])
+
+                self.ceiling_table.setItem(row, 0, QTableWidgetItem(space.name))
+                self.ceiling_table.setItem(row, 1, QTableWidgetItem(ceiling_type.replace('_', ' ').title()))
+                self.ceiling_table.setItem(row, 2, QTableWidgetItem("Yes" if has_custom else "No"))
+                self.ceiling_table.setItem(row, 3, QTableWidgetItem(
+                    f"STC-{roof_stc}" if roof_stc else "--"
+                ))
+
+        except Exception as e:
+            logger.error(f"Error updating radiated noise tab: {e}")
+            self.radiated_summary_text.setPlainText(f"Error loading radiated noise data: {e}")
+        finally:
+            session.close()
+
     def update_issues_tab(self, spaces, hvac_paths):
         """Update issues and recommendations tab"""
         issues = []
         recommendations = []
-        
+
         # Analyze spaces issues
         for space in spaces:
             if not space.calculated_rt60:
@@ -645,7 +811,7 @@ class ResultsWidget(QWidget):
                 issues.append(f"HVAC Path '{path.name}': No noise calculation")
                 recommendations.append(f"Calculate noise for HVAC path '{path.name}' using path analysis tools")
             elif path.calculated_nc and path.calculated_nc > 35:
-                issues.append(f"HVAC Path '{path.name}': High NC rating (NC-{path.calculated_nc})")
+                issues.append(f"HVAC Path '{path.name}': High NC rating ({path.nc_display()})")
                 if path.calculated_nc > 45:
                     recommendations.append(f"Major noise control required for path '{path.name}' - consider equipment replacement")
                 else:

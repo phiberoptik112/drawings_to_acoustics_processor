@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from models.mechanical import MechanicalUnit
 from data.components import STANDARD_COMPONENTS, STANDARD_FITTINGS
 from .hvac_noise_engine import HVACNoiseEngine
+from .receiver_correction import ReceiverRoomParams, saved_noise_dba
 from .debug_logger import debug_logger
 from .result_types import CalculationResult, PathCreationResult, OperationResult
 from .hvac_constants import (
@@ -50,6 +51,63 @@ class PathAnalysisResult:
     warnings: List[str]
     error_message: Optional[str] = None
     debug_log: Optional[List[Dict]] = None
+    # Receiver room correction (nc_rating is the room NC when nc_basis == 'Lp')
+    nc_basis: str = 'Lw'
+    terminal_lw_nc: Optional[int] = None
+    terminal_lw_spectrum: Optional[List[float]] = None
+    receiver_lp_spectrum: Optional[List[float]] = None
+    receiver_lp_dba: Optional[float] = None
+    receiver_correction_applied: bool = False
+    receiver_equation: Optional[str] = None
+
+
+def build_receiver_params(hvac_path: HVACPath, session=None) -> Optional[ReceiverRoomParams]:
+    """Build receiver room data for a path from its target space and saved preferences.
+
+    Returns None when the path has no target space. Missing values are passed
+    through as None so the correction reports them instead of guessing.
+    Must be called while ``hvac_path`` is attached to an open session.
+    """
+    space = getattr(hvac_path, 'target_space', None)
+    if space is None:
+        return None
+
+    volume = space.volume
+    if not volume and space.floor_area and space.ceiling_height:
+        volume = float(space.floor_area) * float(space.ceiling_height)
+
+    method = (getattr(hvac_path, 'receiver_method', None) or 'single').lower()
+    method = 'distributed' if method.startswith('dist') else 'single'
+    notes: List[str] = []
+    floor_area_per_diffuser = None
+
+    if method == 'distributed':
+        # Prefer the value the user entered in the receiver dialog (latest saved result).
+        try:
+            from models.hvac import HVACReceiverResult
+            if session is not None:
+                latest = (session.query(HVACReceiverResult)
+                          .filter(HVACReceiverResult.space_id == space.id)
+                          .order_by(HVACReceiverResult.calculation_date.desc(), HVACReceiverResult.id.desc())
+                          .first())
+                if latest and (latest.distributed_floor_area_per_diffuser or 0) > 0:
+                    floor_area_per_diffuser = float(latest.distributed_floor_area_per_diffuser)
+        except Exception:
+            floor_area_per_diffuser = None
+        if floor_area_per_diffuser is None and space.floor_area:
+            n_paths = len(getattr(space, 'hvac_paths', None) or []) or 1
+            floor_area_per_diffuser = float(space.floor_area) / n_paths
+            notes.append(f"Floor area per diffuser estimated as space floor area / {n_paths} "
+                         f"path(s) serving the space = {floor_area_per_diffuser:.0f} ft²")
+
+    return ReceiverRoomParams(
+        volume_ft3=float(volume) if volume else None,
+        distance_ft=getattr(hvac_path, 'receiver_distance_ft', None),
+        method=method,
+        ceiling_height_ft=space.ceiling_height,
+        floor_area_per_diffuser_ft2=floor_area_per_diffuser,
+        notes=notes,
+    )
 
 
 class HVACPathCalculator:
@@ -414,7 +472,9 @@ class HVACPathCalculator:
                 for i, seg in enumerate(path_data.get('segments', [])):
                     print(f"DEBUG: - Segment {i+1}: length={seg.get('length')}, flow_rate={seg.get('flow_rate')}, duct={seg.get('duct_width')}x{seg.get('duct_height')}")
                 
-            calc_results = self.noise_calculator.calculate_hvac_path_noise(path_data, debug=debug, origin=origin, path_id=str(path_id))
+            receiver_params = build_receiver_params(hvac_path, session)
+            calc_results = self.noise_calculator.calculate_hvac_path_noise(
+                path_data, debug=debug, origin=origin, path_id=str(path_id), receiver=receiver_params)
             
             if self.debug_export_enabled:
                 print(f"DEBUG: Post-calculation results:")
@@ -435,8 +495,11 @@ class HVACPathCalculator:
             
             # Update database with results
             if calc_results['calculation_valid']:
-                hvac_path.calculated_noise = calc_results['terminal_noise']
+                # Room level and NC (from receiver Lp) when corrected; otherwise terminal Lw, flagged by nc_basis
+                hvac_path.calculated_noise = saved_noise_dba(calc_results)
                 hvac_path.calculated_nc = calc_results['nc_rating']
+                hvac_path.nc_basis = calc_results.get('nc_basis', 'Lw')
+                hvac_path.terminal_lw_nc = calc_results.get('terminal_lw_nc')
                 session.commit()
             
             # Create result object
@@ -457,7 +520,14 @@ class HVACPathCalculator:
                 segment_results=calc_results['path_segments'],
                 warnings=calc_results.get('warnings', []),
                 error_message=calc_results.get('error'),
-                debug_log=calc_results.get('debug_log')
+                debug_log=calc_results.get('debug_log'),
+                nc_basis=calc_results.get('nc_basis', 'Lw'),
+                terminal_lw_nc=calc_results.get('terminal_lw_nc'),
+                terminal_lw_spectrum=calc_results.get('terminal_lw_spectrum') or calc_results.get('octave_band_spectrum'),
+                receiver_lp_spectrum=calc_results.get('receiver_lp_spectrum'),
+                receiver_lp_dba=calc_results.get('receiver_lp_dba'),
+                receiver_correction_applied=bool(calc_results.get('receiver_correction_applied')),
+                receiver_equation=calc_results.get('receiver_equation'),
             )
             
             session.close()
@@ -531,6 +601,33 @@ class HVACPathCalculator:
         
         return results
     
+    def recalculate_paths_missing_nc_basis(self, project_id: int) -> int:
+        """Recalculate saved paths whose NC predates the receiver room correction.
+
+        Paths saved before the fix have ``nc_basis`` NULL and a ``calculated_nc``
+        rated on terminal sound power. Returns the number of paths recalculated.
+        """
+        session = None
+        try:
+            session = get_session()
+            path_ids = [pid for (pid,) in session.query(HVACPath.id).filter(
+                HVACPath.project_id == project_id,
+                HVACPath.nc_basis.is_(None),
+            ).all()]
+        except Exception as e:
+            print(f"Error finding paths to recalculate: {e}")
+            return 0
+        finally:
+            if session is not None:
+                try:
+                    session.close()
+                except Exception:
+                    pass
+
+        for pid in path_ids:
+            self.calculate_path_noise(pid, origin='background')
+        return len(path_ids)
+
     def build_path_data_from_db(self, hvac_path: HVACPath) -> CalculationResult[Dict]:
         """
         Build path data structure from database HVAC path
@@ -2227,8 +2324,9 @@ class HVACPathCalculator:
                     'Path Name': path.name,
                     'Path Type': path.path_type or 'supply',
                     'Description': path.description or '',
-                    'Calculated Noise (dB)': path.calculated_noise or 0,
+                    'Calculated Noise (dBA)': path.calculated_noise or 0,
                     'NC Rating': path.calculated_nc or 0,
+                    'Noise / NC Basis': 'Room Lp' if path.nc_basis == 'Lp' else 'Terminal Lw (uncorrected)',
                     'Segment Count': len(path.segments),
                     'Total Length (ft)': sum(seg.length or 0 for seg in path.segments),
                     'Target Space': path.target_space.name if path.target_space else ''
