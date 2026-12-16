@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from collections import defaultdict
 import numpy as np
+from utils.platform_utils import env_flag
 
 from .debug_logger import debug_logger
 from .hvac_constants import NUM_OCTAVE_BANDS, FREQUENCY_BAND_LABELS, MIN_NC_RATING, MAX_NC_RATING
@@ -393,8 +394,7 @@ class CalculatorFlowTracer:
         self.calculator_usage_stats: Dict[CalculatorType, int] = defaultdict(int)
 
         # Enable/disable tracing based on environment
-        env_val = str(os.environ.get("HVAC_CALC_TRACE", "")).strip().lower()
-        self.tracing_enabled = env_val in {"1", "true", "yes", "on"}
+        self.tracing_enabled = env_flag("HVAC_CALC_TRACE")
 
         # Detailed tracing level
         trace_level = os.environ.get("HVAC_TRACE_LEVEL", "SUMMARY").upper()

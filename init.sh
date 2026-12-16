@@ -19,9 +19,11 @@ if [[ "${1:-}" == "setup" ]]; then
     exit 0
 fi
 
-# Default environment variables for existing functionality
+# Debug export: 1/true/yes/on = on, 0/false/no/off = off (default off).
 export HVAC_DEBUG_EXPORT="${HVAC_DEBUG_EXPORT:-0}"
-export HVAC_USE_PATH_DATA_BUILDER="${HVAC_USE_PATH_DATA_BUILDER:-1}"
+# The HVAC path calculation uses PathDataBuilder by default; this script does
+# not set HVAC_USE_PATH_DATA_BUILDER. Set it to 0 only to compare against the
+# legacy builder.
 
 # Enhanced Calculator Flow Tracer Configuration
 export HVAC_ENHANCED_TRACING="${HVAC_ENHANCED_TRACING:-1}"
@@ -41,7 +43,7 @@ fi
 
 echo "Environment Configuration:"
 echo "  HVAC_DEBUG_EXPORT=${HVAC_DEBUG_EXPORT}"
-echo "  HVAC_USE_PATH_DATA_BUILDER=${HVAC_USE_PATH_DATA_BUILDER}"
+echo "  HVAC_USE_PATH_DATA_BUILDER=${HVAC_USE_PATH_DATA_BUILDER:-(unset, builder on)}"
 
 # Enhanced Calculator Flow Tracer Setup
 if [[ "${HVAC_ENHANCED_TRACING}" == "1" ]]; then

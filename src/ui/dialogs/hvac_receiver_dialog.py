@@ -22,6 +22,7 @@ from calculations.receiver_room_sound_correction_calculations import (
     ReceiverRoomSoundCorrection,
 )
 from calculations.hvac_noise_engine import HVACNoiseEngine
+from utils.platform_utils import env_flag
 
 
 class HVACReceiverDialog(QDialog):
@@ -264,7 +265,7 @@ class HVACReceiverDialog(QDialog):
                 
                 # Debug logging to understand what we're getting
                 import os
-                debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+                debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
                 
                 try:
                     # Build path data using our new session-based method

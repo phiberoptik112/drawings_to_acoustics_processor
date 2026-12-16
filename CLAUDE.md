@@ -42,7 +42,7 @@ python src/main.py
 python tests/test_mvp.py
 ```
 
-**Windows:** `run_windows.bat` (creates `.venv`, installs requirements when they change, sets the same env as `init.sh`, launches). Guide: `docs/guides/WINDOWS_SETUP.md`. Cross-platform helpers live in `src/utils/platform_utils.py`: always pass `encoding="utf-8"` to text `open()` calls, and use `text_subprocess_kwargs()` for `subprocess.run` with text output.
+**Windows:** `run_windows.bat` (creates `.venv`, installs requirements when they change, launches). Guide: `docs/guides/WINDOWS_SETUP.md`. Cross-platform helpers live in `src/utils/platform_utils.py`: always pass `encoding="utf-8"` to text `open()` calls, and use `text_subprocess_kwargs()` for `subprocess.run` with text output.
 
 **Virtual Environment Management:**
 ```bash
@@ -325,6 +325,13 @@ python -c "from src.models.database import get_session; print('Database OK')"
 # Validate HVAC calculations
 python src/calculations/hvac_validation.py
 ```
+
+**Environment Flags:**
+Calculations give the same results however the app is started (`init.sh`, `run_windows.bat`, `python src/main.py`, tests, the PyInstaller build). The launchers set no flag that changes a result.
+- Read on/off flags with `env_flag(name, default)` from `src/utils/platform_utils.py`, never with a bare `os.environ.get(name)`, which treats `"0"` as on. On: `1`/`true`/`yes`/`on`. Off: `0`/`false`/`no`/`off`/empty.
+- `HVAC_DEBUG_EXPORT` (default off): verbose HVAC debug prints and debug-export files. The HVAC debug dialog toggles it at runtime.
+- `HVAC_CALC_TRACE` (default off): calculator flow tracer; `HVAC_TRACE_LEVEL` sets its detail.
+- `HVAC_USE_PATH_DATA_BUILDER` (default on): HVAC path data comes from `PathDataBuilder` (`src/calculations/path_data_builder.py`). Setting it to `0` switches to the legacy builder in `HVACPathCalculator._build_path_data_within_session`. Use that only to compare results.
 
 **Known Issues and Workarounds:**
 - **Coordinate Sync**: Drawing tools may not properly sync coordinates with HVAC path components - check `hvac_path_calculator.py:coordinate_sync_fixes`

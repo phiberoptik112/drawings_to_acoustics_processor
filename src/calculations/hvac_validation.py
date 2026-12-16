@@ -4,6 +4,7 @@ HVAC Validation Framework - Unified validation for all HVAC calculations
 
 from typing import List, Optional, Dict, Any, TYPE_CHECKING
 from dataclasses import dataclass
+from utils.platform_utils import env_flag
 import os
 
 if TYPE_CHECKING:
@@ -57,7 +58,7 @@ class HVACValidationFramework:
     
     def __init__(self, project_id: int):
         self.project_id = project_id
-        self.debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        self.debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
     
     def validate_path(self, path: 'HVACPath') -> ValidationResult:
         """Comprehensive path validation"""
