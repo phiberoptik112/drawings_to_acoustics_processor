@@ -201,7 +201,8 @@ class HVACPath(Base):
     id = Column(Integer, primary_key=True)
     project_id = Column(Integer, ForeignKey('projects.id'), nullable=False)
     target_space_id = Column(Integer, ForeignKey('spaces.id'))
-    primary_source_id = Column(Integer, ForeignKey('hvac_components.id'))  # Optional selection of source component
+    primary_source_id = Column(Integer, ForeignKey('hvac_components.id'))  # Source HVACComponent (never a MechanicalUnit id)
+    primary_source_unit_id = Column(Integer, ForeignKey('mechanical_units.id'), nullable=True)  # Library unit chosen as the source
     drawing_set_id = Column(Integer, ForeignKey('drawing_sets.id'), nullable=True)  # Drawing set association
     name = Column(String(255), nullable=False)
     description = Column(Text)
@@ -230,6 +231,7 @@ class HVACPath(Base):
     project = relationship("Project", back_populates="hvac_paths")
     target_space = relationship("Space", back_populates="hvac_paths")
     primary_source = relationship("HVACComponent")
+    primary_source_unit = relationship("MechanicalUnit")
     drawing_set = relationship("DrawingSet")
     segments = relationship("HVACSegment", back_populates="hvac_path", cascade="all, delete-orphan", order_by="HVACSegment.segment_order")
     placement_analyses = relationship("SilencerPlacementAnalysis", back_populates="hvac_path", cascade="all, delete-orphan")
@@ -311,6 +313,7 @@ class HVACPath(Base):
             'project_id': self.project_id,
             'target_space_id': self.target_space_id,
             'primary_source_id': self.primary_source_id,
+            'primary_source_unit_id': self.primary_source_unit_id,
             'drawing_set_id': self.drawing_set_id,
             'name': self.name,
             'description': self.description,

@@ -518,7 +518,7 @@ class HVACPathCalculator:
                 nc_rating=calc_results['nc_rating'],
                 calculation_valid=calc_results['calculation_valid'],
                 segment_results=calc_results['path_segments'],
-                warnings=calc_results.get('warnings', []),
+                warnings=list(path_data.get('flow_warnings') or []) + list(calc_results.get('warnings', [])),
                 error_message=calc_results.get('error'),
                 debug_log=calc_results.get('debug_log'),
                 nc_basis=calc_results.get('nc_basis', 'Lw'),
@@ -663,6 +663,7 @@ class HVACPathCalculator:
                         selectinload(HVACPath.segments).selectinload(HVACSegment.to_component),
                         selectinload(HVACPath.segments).selectinload(HVACSegment.fittings),
                         selectinload(HVACPath.primary_source),
+                        selectinload(HVACPath.primary_source_unit),
                     )
                     .filter(HVACPath.id == path_id)
                     .first()
@@ -772,6 +773,7 @@ class HVACPathCalculator:
                     print(f"DEBUG: Using stored segment order; connectivity ordering failed: {e}")
 
             # Get source: prefer explicit HVACComponent relationship; otherwise derive from MechanicalUnit or first component
+            source_cfm = None  # set from the source component when one is linked
             source_comp = getattr(hvac_path, 'primary_source', None)
             
             print(f"DEBUG_SOURCE_SELECTION: Source component selection logic:")
@@ -892,7 +894,7 @@ class HVACPathCalculator:
                 print(f"DEBUG_LEGACY_SOURCE_DATA:   flow_rate value: {path_data['source_component']['flow_rate']}")
                 print(f"DEBUG_LEGACY_SOURCE_DATA:   flow_rate type: {type(path_data['source_component']['flow_rate'])}")
                 try:
-                    unit = self.find_matching_mechanical_unit(source_comp, getattr(hvac_path, 'project_id', self.project_id))
+                    unit = self.resolve_source_unit(hvac_path, source_comp)
                 except Exception:
                     unit = None
                 bands_set = False
@@ -950,12 +952,8 @@ class HVACPathCalculator:
                         if self.debug_export_enabled:
                             print("DEBUG: Fallback MU band extraction failed:", e)
             else:
-                # 1) If primary_source_id was stored (legacy), try to interpret it as a MechanicalUnit id
-                unit = None
-                if getattr(hvac_path, 'primary_source_id', None):
-                    unit = session.query(MechanicalUnit).filter(
-                        MechanicalUnit.id == hvac_path.primary_source_id
-                    ).first()
+                # 1) The library unit picked as this path's source, if any
+                unit = self.resolve_source_unit(hvac_path, None)
 
                 # 2) If no direct unit link, try to match a MechanicalUnit to the first component
                 matched_by_name = None
@@ -970,7 +968,7 @@ class HVACPathCalculator:
 
                 if unit is not None:
                     path_pt = getattr(hvac_path, 'path_type', None) or 'supply'
-                    psid = getattr(hvac_path, 'primary_source_id', None)
+                    psid = getattr(hvac_path, 'primary_source_unit_id', None)
                     if psid is not None and getattr(unit, 'id', None) == psid:
                         mu_pref = 'auto'
                     else:
@@ -1073,6 +1071,7 @@ class HVACPathCalculator:
             except Exception:
                 effective_path_id = 0
             path_data['segments'] = self._build_segments_with_flow_propagation(segments, source_cfm, effective_origin, effective_path_id)
+            path_data['flow_warnings'] = list(getattr(self, 'last_flow_warnings', []) or [])
             
             # Inject silencer elements from the path's element_sequence
             try:
@@ -1225,75 +1224,68 @@ class HVACPathCalculator:
             except Exception:
                 effective_path_id = 0
             path_data['segments'] = self._build_segments_with_flow_propagation(segments, float(source_cfm or 0.0), effective_origin, effective_path_id)
+            path_data['flow_warnings'] = list(getattr(self, 'last_flow_warnings', []) or [])
 
             return path_data
         except Exception:
             return None
 
     def _build_segments_with_flow_propagation(self, segments: List, source_cfm: float, origin: str, path_id: int) -> List[Dict]:
-        """Build segment data with proper flow rate propagation based on path topology"""
-        print(f"===== [PATH CALCULATOR] BUILD SEGMENTS WITH FLOW PROPAGATION | origin={origin} | path_id={path_id} =====")
-        print(f"DEBUG_FLOW_PROPAGATION: Starting flow rate propagation")
-        print(f"DEBUG_FLOW_PROPAGATION:   Origin: {origin}")
-        print(f"DEBUG_FLOW_PROPAGATION:   Path ID: {path_id}")
-        print(f"DEBUG_FLOW_PROPAGATION:   Source CFM: {source_cfm}")
-        print(f"DEBUG_FLOW_PROPAGATION:   Number of segments: {len(segments)}")
-        
+        """Build segment data, keeping each segment's saved flow rate.
+
+        A segment's saved flow_rate (what the user entered or the path was created with) is used as-is.
+        Only a segment with no saved flow inherits the flow of the segment upstream of it (the source
+        CFM for the first segment), i.e. no split is assumed where none was entered. Velocity is
+        recomputed from the final flow so the two stay consistent. Flow that rises along the path is
+        reported in self.last_flow_warnings.
+        """
         segment_data_list = []
-        current_flow = source_cfm
-        
+        self.last_flow_warnings = []
+        upstream_flow = source_cfm if (isinstance(source_cfm, (int, float)) and source_cfm > 0) else None
         for i, segment in enumerate(segments):
             segment_data = self._build_segment_data(segment)
-            
-            # Calculate realistic flow rate based on path position and topology
-            if i == 0:
-                # First segment should have the source flow rate
-                calculated_flow = source_cfm
-                print(f"DEBUG_FLOW_PROPAGATION:   Segment {i+1}: First segment, using source CFM: {calculated_flow}")
+            if not segment_data:
+                segment_data_list.append(segment_data)
+                continue
+            saved_flow = getattr(segment, 'flow_rate', None)
+            if isinstance(saved_flow, (int, float)) and saved_flow > 0:
+                flow, flow_source = float(saved_flow), 'saved'
+            elif upstream_flow:
+                flow, flow_source = float(upstream_flow), ('source' if i == 0 else 'inherited')
             else:
-                # For subsequent segments, calculate based on path topology
-                # This is a simplified model - in reality, you'd need more sophisticated branching logic
-                calculated_flow = self._calculate_segment_flow_rate(segment, current_flow, i)
-                print(f"DEBUG_FLOW_PROPAGATION:   Segment {i+1}: Calculated flow: {calculated_flow}")
-            
-            # Update the segment data with the calculated flow rate
-            if segment_data:
-                segment_data['flow_rate'] = calculated_flow
-                current_flow = calculated_flow  # Update for next iteration
-            
+                flow, flow_source = segment_data.get('flow_rate'), 'default'
+            segment_data['flow_rate'] = flow
+            segment_data['flow_rate_source'] = flow_source
+            area_ft2 = self._segment_area_ft2(segment_data)
+            if flow and area_ft2 > 0:
+                segment_data['flow_velocity'] = flow / area_ft2
+                segment_data['flow_velocity_ft_s'] = segment_data['flow_velocity'] / 60.0
+            if flow:
+                upstream_flow = flow
             segment_data_list.append(segment_data)
-        
-        # Conservation/monotonicity warning (linear path heuristic)
-        try:
-            flows = [sd.get('flow_rate', 0.0) for sd in segment_data_list]
-            non_increasing = all((flows[j] <= flows[j-1]) for j in range(1, len(flows))) if len(flows) > 1 else True
-            if not non_increasing:
-                print(f"DEBUG_FLOW_PROPAGATION: WARNING - Non-monotonic flow detected along path_id={path_id} (origin={origin}). Flows: {flows}")
-        except Exception:
-            pass
-        
-        print(f"DEBUG_FLOW_PROPAGATION: Flow propagation complete")
+            if self.debug_export_enabled:
+                print(f"DEBUG_FLOW_PROPAGATION:   Segment {i+1}: flow={flow} CFM ({flow_source})")
+
+        # Supply flow should not rise along a path; flag it so the user can check the entered values.
+        flows = [sd.get('flow_rate') or 0.0 for sd in segment_data_list if sd]
+        for j in range(1, len(flows)):
+            if flows[j] > flows[j - 1] * 1.001:
+                self.last_flow_warnings.append(
+                    f"Segment {j + 1} flow ({flows[j]:.0f} CFM) is higher than segment {j} "
+                    f"({flows[j - 1]:.0f} CFM); check the entered flow rates"
+                )
         return segment_data_list
-    
-    def _calculate_segment_flow_rate(self, segment, upstream_flow: float, segment_index: int) -> float:
-        """Calculate realistic flow rate for a segment based on path topology"""
-        # Get the segment's original flow rate
-        original_flow = getattr(segment, 'flow_rate', None)
-        
-        # For now, use a simple model:
-        # - If original flow is reasonable (within 50% of upstream), use it
-        # - Otherwise, use a fraction of upstream flow based on segment position
-        
-        if original_flow and 0.5 * upstream_flow <= original_flow <= 1.5 * upstream_flow:
-            # Original flow is reasonable
-            return original_flow
-        else:
-            # Calculate based on position (simplified branching model)
-            # Later segments typically have lower flow rates
-            flow_reduction_factor = 0.8 ** segment_index  # 20% reduction per segment
-            calculated_flow = upstream_flow * flow_reduction_factor
-            print(f"DEBUG_FLOW_PROPAGATION:     Original flow {original_flow} not reasonable, using calculated: {calculated_flow}")
-            return calculated_flow
+
+    @staticmethod
+    def _segment_area_ft2(segment_data: Dict) -> float:
+        """Cross-sectional area in ft² from a segment data dict."""
+        shape = (segment_data.get('duct_shape') or 'rectangular').lower()
+        if shape in ('circular', 'round'):
+            diameter_in = segment_data.get('diameter') or 0.0
+            return math.pi * (diameter_in / 24.0) ** 2
+        width_in = segment_data.get('duct_width') or 0.0
+        height_in = segment_data.get('duct_height') or 0.0
+        return (width_in / 12.0) * (height_in / 12.0)
 
     def _build_segment_data(self, segment) -> Dict:
         """Build segment data dictionary from segment object with comprehensive debugging"""
@@ -1547,6 +1539,22 @@ class HVACPathCalculator:
             pass
 
         return segment_data
+
+    def resolve_source_unit(self, hvac_path: HVACPath, component=None) -> Optional['MechanicalUnit']:
+        """Mechanical unit that supplies a path's source spectrum.
+
+        The unit the user picked from the library (hvac_path.primary_source_unit) wins. Otherwise the
+        unit is matched to the source component by name/type. A picked unit from another project is ignored.
+        """
+        unit = getattr(hvac_path, 'primary_source_unit', None)
+        if unit is not None:
+            path_project = getattr(hvac_path, 'project_id', None)
+            unit_project = getattr(unit, 'project_id', None)
+            if path_project is None or unit_project is None or unit_project == path_project:
+                return unit
+        if component is not None:
+            return self.find_matching_mechanical_unit(component, getattr(hvac_path, 'project_id', self.project_id))
+        return None
 
     def find_matching_mechanical_unit(self, component: 'HVACComponent', project_id: int) -> Optional['MechanicalUnit']:
         """Find mechanical unit that matches drawn component
@@ -1873,14 +1881,14 @@ class HVACPathCalculator:
                 debug_data['segment_ordering']['segments'].append(seg_info)
             
             # Mechanical unit integration information
-            if getattr(hvac_path, 'primary_source_id', None):
+            if getattr(hvac_path, 'primary_source_unit_id', None):
                 try:
                     from models.database import get_hvac_session
                     from models.mechanical import MechanicalUnit
                     
                     with get_hvac_session() as session:
                         unit = session.query(MechanicalUnit).filter(
-                            MechanicalUnit.id == hvac_path.primary_source_id
+                            MechanicalUnit.id == hvac_path.primary_source_unit_id
                         ).first()
                         
                         if unit:

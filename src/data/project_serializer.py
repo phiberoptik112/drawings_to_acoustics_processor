@@ -853,6 +853,7 @@ class ProjectImporter:
                 project_id=project_id,
                 target_space_id=self._get_new_id('space', p_data.get('target_space_id')),
                 primary_source_id=self._get_new_id('hvac_component', p_data.get('primary_source_id')),
+                primary_source_unit_id=self._get_new_id('mechanical_unit', p_data.get('primary_source_unit_id')),
                 drawing_set_id=self._get_new_id('drawing_set', p_data.get('drawing_set_id')),
                 name=p_data['name'],
                 description=p_data.get('description'),

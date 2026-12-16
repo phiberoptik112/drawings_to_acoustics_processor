@@ -932,7 +932,7 @@ class HVACComponentDialog(QDialog):
                     first_seg = sorted(p.segments, key=lambda s: getattr(s, 'segment_order', 0))[0]
                     if getattr(first_seg, 'from_component_id', None) != db_comp.id:
                         continue  # only treat this component as a source
-                    mu_id = getattr(p, 'primary_source_id', None)
+                    mu_id = getattr(p, 'primary_source_unit_id', None)
                     if mu_id:
                         try:
                             unit = session.query(MechanicalUnit).filter(MechanicalUnit.id == mu_id).first()
@@ -1331,8 +1331,8 @@ class HVACComponentDialog(QDialog):
                         continue
                     first_seg = sorted(p.segments, key=lambda s: getattr(s, 'segment_order', 0))[0]
                     if getattr(first_seg, 'from_component_id', None) == component.id:
-                        p.primary_source_id = self._selected_mech_unit_id
-                        print(f"DEBUG[HVACComponentDialog]: Updated path id={p.id} primary_source_id -> MechanicalUnit id {self._selected_mech_unit_id}")
+                        p.primary_source_unit_id = self._selected_mech_unit_id
+                        print(f"DEBUG[HVACComponentDialog]: Updated path id={p.id} primary_source_unit_id -> MechanicalUnit id {self._selected_mech_unit_id}")
         except Exception as e:
             print("DEBUG[HVACComponentDialog]: Failed to update paths with Mechanical Unit:", e)
     

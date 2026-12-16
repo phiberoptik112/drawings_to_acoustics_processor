@@ -92,7 +92,7 @@ class HVACValidationFramework:
                     result.merge(connectivity_result)
             
             # Validate mechanical unit connection
-            if hasattr(path, 'primary_source_id') and path.primary_source_id:
+            if getattr(path, 'primary_source_unit_id', None):
                 mech_result = self.validate_mechanical_unit_connection(path)
                 result.merge(mech_result)
             
@@ -167,12 +167,12 @@ class HVACValidationFramework:
             
             with get_hvac_session() as session:
                 unit = session.query(MechanicalUnit).filter(
-                    MechanicalUnit.id == path.primary_source_id,
+                    MechanicalUnit.id == path.primary_source_unit_id,
                     MechanicalUnit.project_id == self.project_id
                 ).first()
                 
                 if not unit:
-                    result.add_error(f"Mechanical unit with ID {path.primary_source_id} not found")
+                    result.add_error(f"Mechanical unit with ID {path.primary_source_unit_id} not found")
                     return result
                 
                 # Validate unit properties

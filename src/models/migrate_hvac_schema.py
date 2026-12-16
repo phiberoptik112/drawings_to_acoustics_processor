@@ -41,6 +41,45 @@ def _ensure_columns(session, table: str, columns: List[Tuple[str, str]]):
             session.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {type_clause}"))
 
 
+def repair_primary_source_unit_ids(session) -> int:
+    """Move MechanicalUnit ids that were saved in hvac_paths.primary_source_id to primary_source_unit_id.
+
+    Older versions of the path and component dialogs wrote the id of the library unit picked as the
+    source into primary_source_id, a foreign key to hvac_components. A row is repaired only when the
+    stored id is not one of the path's own components and a mechanical unit with that id exists in
+    the same project. Its primary_source_id is then reset to the path's first component.
+    Idempotent; returns the number of paths repaired.
+    """
+    tables = set(_get_existing_tables(session))
+    if not {"hvac_paths", "hvac_segments", "mechanical_units"} <= tables:
+        return 0
+    if "primary_source_unit_id" not in set(_get_existing_columns(session, "hvac_paths")):
+        return 0
+    rows = session.execute(text(
+        """
+        SELECT p.id, p.primary_source_id
+        FROM hvac_paths p
+        WHERE p.primary_source_unit_id IS NULL
+          AND p.primary_source_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM mechanical_units mu
+                      WHERE mu.id = p.primary_source_id AND mu.project_id = p.project_id)
+          AND NOT EXISTS (SELECT 1 FROM hvac_segments s
+                          WHERE s.hvac_path_id = p.id
+                            AND (s.from_component_id = p.primary_source_id
+                                 OR s.to_component_id = p.primary_source_id))
+        """
+    )).fetchall()
+    for path_id, unit_id in rows:
+        first_from = session.execute(text(
+            "SELECT from_component_id FROM hvac_segments WHERE hvac_path_id = :pid "
+            "ORDER BY segment_order, id LIMIT 1"
+        ), {"pid": path_id}).scalar()
+        session.execute(text(
+            "UPDATE hvac_paths SET primary_source_unit_id = :uid, primary_source_id = :cid WHERE id = :pid"
+        ), {"uid": unit_id, "cid": first_from, "pid": path_id})
+    return len(rows)
+
+
 def ensure_hvac_schema():
     """Run idempotent schema updates for HVAC tables if needed."""
     session = get_session()
@@ -105,8 +144,11 @@ def ensure_hvac_schema():
                 # Receiver room correction: basis of calculated_nc and the terminal-Lw NC
                 ("nc_basis", "TEXT"),
                 ("terminal_lw_nc", "REAL"),
+                # Library MechanicalUnit chosen as the path source (kept apart from primary_source_id)
+                ("primary_source_unit_id", "INTEGER REFERENCES mechanical_units(id)"),
             ],
         )
+        repair_primary_source_unit_ids(session)
 
         # hvac_segments additions
         _ensure_columns(
