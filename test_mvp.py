@@ -57,7 +57,7 @@ def test_database_operations():
         from models.hvac import HVACPath
         
         # Initialize database in memory
-        init_database("sqlite:///:memory:")
+        init_database(":memory:")
         session = get_session()
         
         # Create test project
@@ -119,14 +119,19 @@ def test_calculation_engines():
         # Test RT60 Calculator
         rt60_calc = RT60Calculator()
         
+        # Pick real material keys from whichever library is loaded (external DB or fallback)
+        from data import STANDARD_MATERIALS
+        def first_key(category):
+            return next(k for k, m in STANDARD_MATERIALS.items() if m['category'] == category)
+        
         space_data = {
             'volume': 1000,  # cubic feet
             'ceiling_area': 200,
             'wall_area': 400,
             'floor_area': 200,
-            'ceiling_material': 'acoustic_tile',
-            'wall_material': 'painted_concrete',
-            'floor_material': 'carpet'
+            'ceiling_material': first_key('ceiling'),
+            'wall_material': first_key('wall'),
+            'floor_material': first_key('floor')
         }
         
         rt60_result = rt60_calc.calculate_space_rt60(space_data)
@@ -194,10 +199,18 @@ def test_data_libraries():
         
         print(f"✓ Component library: {len(STANDARD_COMPONENTS)} components")
         
-        # Test materials library
-        assert 'acoustic_tile' in STANDARD_MATERIALS
-        assert 'carpet' in STANDARD_MATERIALS
-        assert len(STANDARD_MATERIALS['acoustic_tile']['absorption_coeffs']) == 6
+        # Test materials library. Keys differ depending on whether the external
+        # materials/acoustic_materials.db is present (1,339+ materials) or the
+        # built-in fallback list is used, so check structure rather than fixed keys.
+        assert len(STANDARD_MATERIALS) > 0
+        for key, material in STANDARD_MATERIALS.items():
+            assert material.get('name'), f"Material {key!r} has no name"
+            assert 0 <= material['absorption_coeff'] <= 1.5, f"Material {key!r} has bad absorption_coeff"
+            assert material.get('category') in ('ceiling', 'wall', 'floor'), f"Material {key!r} has bad category"
+            if 'coefficients' in material:
+                assert len(material['coefficients']) == 6, f"Material {key!r} should have 6 octave bands"
+        categories = {m['category'] for m in STANDARD_MATERIALS.values()}
+        assert categories == {'ceiling', 'wall', 'floor'}, f"Unexpected categories: {categories}"
         
         print(f"✓ Materials library: {len(STANDARD_MATERIALS)} materials")
         
@@ -228,7 +241,7 @@ def test_excel_export():
         # Create test database
         from models import init_database, get_session, Project, Space
         
-        init_database("sqlite:///:memory:")
+        init_database(":memory:")
         session = get_session()
         
         # Create test project with data
@@ -305,7 +318,7 @@ def test_gui_components():
         # Test results widget (requires project)
         from models import init_database, get_session, Project
         
-        init_database("sqlite:///:memory:")
+        init_database(":memory:")
         session = get_session()
         
         project = Project(name="GUI Test", description="Test GUI components")

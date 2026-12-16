@@ -52,6 +52,13 @@ def initialize_database(db_path=None):
 	if os.environ.get('DEBUG'):
 		log_environment_info()
 	
+	# Accept a full SQLAlchemy SQLite URL ("sqlite:///file.db", "sqlite:///:memory:")
+	# as well as a plain file path or ":memory:". Normalize to a plain path so the
+	# URL is never prefixed twice.
+	if isinstance(db_path, str) and db_path.startswith('sqlite:///'):
+		db_path = db_path[len('sqlite:///'):]
+	in_memory = db_path == ':memory:'
+	
 	if db_path is None:
 		# Check for custom database path from settings
 		try:
@@ -112,7 +119,7 @@ def initialize_database(db_path=None):
 	# macOS can evict files in ~/Documents to iCloud to save space, leaving a
 	# zero-block placeholder that reports a non-zero st_size but is unreadable.
 	# Detect this before SQLAlchemy tries to open the file.
-	if os.path.exists(db_path):
+	if not in_memory and os.path.exists(db_path):
 		stat = os.stat(db_path)
 		if stat.st_size > 0 and stat.st_blocks == 0:
 			raise RuntimeError(
