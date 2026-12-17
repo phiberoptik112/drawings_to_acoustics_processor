@@ -76,6 +76,7 @@ If it's a bug still being worked on, it goes in `investigations/`. Once the work
 - `LEED_EXPORT_FEATURE.md`: Export to the LEED acoustic performance template.
 
 ## plans/
+- `RELEASE_BRANCH_PLAN.md`: Consolidating branches into `main` and cutting the user-facing `release` branch (Dec 2026).
 - `UI_WORKFLOW_REFACTOR_PLAN.md`: Plan to unify the dashboard and drawing workflows.
 - `drawing_sets_comparison_plan.md`: Detailed plan for drawing sets and comparisons.
 - `HVAC_PATH_CALCULATOR_IMPROVEMENT_PLAN.md`: Improvements to the HVAC path calculator.
