@@ -46,8 +46,11 @@ def test_data_libraries():
         ahu = STANDARD_COMPONENTS['ahu']
         print(f"   Example component: {ahu['name']} - {ahu['noise_level']} dB(A)")
         
-        carpet = STANDARD_MATERIALS['carpet_heavy']
-        print(f"   Example material: {carpet['name']} - {carpet['absorption_coeff']} absorption")
+        # Material keys depend on whether materials/acoustic_materials.db is present,
+        # so don't rely on a specific key.
+        assert len(STANDARD_MATERIALS) > 0, "No materials loaded"
+        material_key, material = next(iter(STANDARD_MATERIALS.items()))
+        print(f"   Example material: {material['name']} - {material['absorption_coeff']} absorption")
         
         return True
     except Exception as e:
