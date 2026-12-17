@@ -84,10 +84,15 @@ class ElementSaveTest(unittest.TestCase):
 
     def test_on_page_and_unpaged_elements_still_saved(self):
         overlay = {'segments': [_segment(page=2, seg_id=40, path_id=PATH),
-                                _segment(page=None, seg_id=41)]}
+                                _segment(page=None, seg_id=41, path_id=PATH)]}
         self._save(overlay, 2)
         self.assertEqual(self._pages_with_segment(40), [2])
         self.assertEqual(self._pages_with_segment(41), [2])
+
+    def test_segment_without_path_is_not_saved(self):
+        # Loose ducts are work in progress until they join a path
+        self._save({'segments': [_segment(page=2, seg_id=42)]}, 2)
+        self.assertEqual(self._pages_with_segment(42), [])
 
     # --- path rows are updated in place ------------------------------------
 

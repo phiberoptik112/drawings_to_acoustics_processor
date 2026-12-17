@@ -459,7 +459,7 @@ class HVACPathCalculator:
             # Perform calculation with enhanced debugging
             if self.debug_export_enabled:
                 print(f"DEBUG: Pre-calculation path_data structure:")
-                print(f"DEBUG: - Source component: {path_data.get('source_component', {})[:100] if isinstance(path_data.get('source_component'), dict) else path_data.get('source_component')}")
+                print(f"DEBUG: - Source component: {str(path_data.get('source_component', {}))[:100]}")
                 print(f"DEBUG: - Terminal component: {path_data.get('terminal_component', {})}")
                 print(f"DEBUG: - Segments count: {len(path_data.get('segments', []))}")
                 for i, seg in enumerate(path_data.get('segments', [])):
@@ -721,6 +721,22 @@ class HVACPathCalculator:
                     validation_framework = None
                 path_data = pdb.build_path_data(hvac_path, segments, validation_framework, session)
                 if path_data is not None:
+                    # Same segment flow rules as the legacy builder: keep each
+                    # saved flow, inherit upstream flow where none was saved,
+                    # and report flow that rises along the path.
+                    try:
+                        from .path_data_builder import inject_silencer_elements
+                        source_cfm = (path_data.get('source_component') or {}).get('flow_rate')
+                        source_cfm = float(source_cfm) if isinstance(source_cfm, (int, float)) else 0.0
+                        effective_origin = os.environ.get('HVAC_CALC_ORIGIN') or 'user'
+                        effective_path_id = int(getattr(hvac_path, 'id', 0) or 0)
+                        flowed = self._build_segments_with_flow_propagation(
+                            segments, source_cfm, effective_origin, effective_path_id)
+                        path_data['segments'] = inject_silencer_elements(flowed, hvac_path, session)
+                        path_data['flow_warnings'] = list(getattr(self, 'last_flow_warnings', []) or [])
+                    except Exception as _fe:
+                        print(f"DEBUG_PDB: segment flow propagation failed: {_fe}; keeping builder segments")
+                        path_data.setdefault('flow_warnings', [])
                     # Enhanced debug export
                     if self.debug_export_enabled:
                         self._export_enhanced_debug_data(hvac_path, path_data)
