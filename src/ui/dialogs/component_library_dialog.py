@@ -54,6 +54,7 @@ from models.rt60_models import AcousticMaterial, SurfaceCategory, RoomSurfaceIns
 from calculations.hvac_constants import is_valid_cfm_value
 from help import HelpMixin
 from utils.settings_manager import get_settings_manager
+from utils.platform_utils import text_subprocess_kwargs
 
 
 class ComponentLibraryDialog(HelpMixin, QDialog):
@@ -683,7 +684,7 @@ class ComponentLibraryDialog(HelpMixin, QDialog):
             with tempfile.TemporaryDirectory() as td:
                 img_path = os.path.join(td,'row.png'); csv_path = os.path.join(td,'row.csv'); pix.save(img_path)
                 script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..','..','calculations','image_table_to_csv.py'))
-                res = subprocess.run([sys.executable, script_path, '--image', img_path, '--output', csv_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                res = subprocess.run([sys.executable, script_path, '--image', img_path, '--output', csv_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, **text_subprocess_kwargs())
                 if res.returncode != 0:
                     raise RuntimeError(res.stderr or 'OCR failed')
                 tokens = []
@@ -731,7 +732,7 @@ class ComponentLibraryDialog(HelpMixin, QDialog):
             with tempfile.TemporaryDirectory() as td:
                 img_path = os.path.join(td,'col.png'); csv_path = os.path.join(td,'col.csv'); pix.save(img_path)
                 script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..','..','calculations','image_table_to_csv.py'))
-                res = subprocess.run([sys.executable, script_path, '--image', img_path, '--output', csv_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                res = subprocess.run([sys.executable, script_path, '--image', img_path, '--output', csv_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, **text_subprocess_kwargs())
                 if res.returncode != 0:
                     raise RuntimeError(res.stderr or 'OCR failed')
                 value = None
@@ -893,7 +894,7 @@ class ComponentLibraryDialog(HelpMixin, QDialog):
             python_exec = sys.executable
             cmd = [python_exec, script_path, "--image", image_path, "--output", csv_path]
             # Non-interactive run
-            result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **text_subprocess_kwargs())
             if result.returncode != 0:
                 raise RuntimeError(result.stderr.strip() or "Image to CSV extraction failed")
         except Exception as e:
@@ -930,7 +931,7 @@ class ComponentLibraryDialog(HelpMixin, QDialog):
             output_json = os.path.splitext(pdf_path)[0] + "_units.json"
             # Enable verbose debug to help diagnose empty results
             cmd = [python_exec, script_path, "--pdf", pdf_path, "--output", output_json, "--debug"]
-            result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **text_subprocess_kwargs())
             if result.returncode != 0:
                 raise RuntimeError(result.stderr.strip() or "PDF extraction failed")
             # If no units parsed, surface debug output
@@ -1083,7 +1084,7 @@ class ComponentLibraryDialog(HelpMixin, QDialog):
                 script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'calculations', 'image_table_to_csv.py'))
                 cmd = [sys.executable, script_path, '--image', img_path, '--output', csv_path]
                 import subprocess
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **text_subprocess_kwargs())
                 if res.returncode != 0:
                     raise RuntimeError(res.stderr or 'OCR failed')
                 # Read rows and map into a single band column
@@ -1186,7 +1187,7 @@ class ComponentLibraryDialog(HelpMixin, QDialog):
                 script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'calculations', 'image_table_to_csv.py'))
                 cmd = [sys.executable, script_path, '--image', img_path, '--output', csv_path]
                 import subprocess
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **text_subprocess_kwargs())
                 if res.returncode != 0:
                     raise RuntimeError(res.stderr or 'OCR failed')
                 tokens = []

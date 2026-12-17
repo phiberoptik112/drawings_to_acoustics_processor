@@ -1921,7 +1921,7 @@ class HVACPathCalculator:
             }
             
             # Export to JSON
-            with open(filepath, 'w') as f:
+            with open(filepath, 'w', encoding='utf-8') as f:
                 json.dump(debug_data, f, indent=2, default=str)
             
             print(f"DEBUG: Enhanced debug data exported to: {filepath}")
