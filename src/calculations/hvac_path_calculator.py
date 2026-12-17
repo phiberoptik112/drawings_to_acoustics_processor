@@ -28,14 +28,8 @@ from datetime import datetime
 import json as _json
 import csv as _csv
 from utils import get_user_data_directory
+from utils.platform_utils import env_flag
 
-
-def _env_truthy(value: Optional[str]) -> bool:
-    """Interpret common truthy strings for environment flags."""
-    try:
-        return str(value).strip().lower() in {"1", "true", "yes", "on"}
-    except Exception:
-        return False
 
 @dataclass
 class PathAnalysisResult:
@@ -120,8 +114,7 @@ class HVACPathCalculator:
         # Debug logging is now handled by centralized logger
         self.debug_logger = debug_logger
         # Unified flag used throughout this class; avoids AttributeError in debug guards
-        import os as _os
-        self.debug_export_enabled = _env_truthy(_os.environ.get('HVAC_DEBUG_EXPORT'))
+        self.debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
     
     def create_hvac_path_from_drawing(self, project_id: int, drawing_data: Dict) -> CalculationResult[HVACPath]:
         """
@@ -182,11 +175,11 @@ class HVACPathCalculator:
                             # Store reference for path primary source if this is first component (likely source)
                             if len(db_components) == 0:
                                 import os
-                                if os.environ.get('HVAC_DEBUG_EXPORT'):
+                                if env_flag('HVAC_DEBUG_EXPORT'):
                                     print(f"DEBUG: Linking primary source component '{hvac_comp.name}' to mechanical unit '{matched_unit.name}'")
                     except Exception as e:
                         import os
-                        if os.environ.get('HVAC_DEBUG_EXPORT'):
+                        if env_flag('HVAC_DEBUG_EXPORT'):
                             print(f"DEBUG: Auto-linking failed for component '{hvac_comp.name}': {e}")
                     
                     db_components[len(db_components)] = hvac_comp
@@ -202,11 +195,11 @@ class HVACPathCalculator:
                     if matched_unit:
                         primary_source_unit_id = matched_unit.id
                         import os
-                        if os.environ.get('HVAC_DEBUG_EXPORT'):
+                        if env_flag('HVAC_DEBUG_EXPORT'):
                             print(f"DEBUG: Matched primary source component '{source_comp.name}' to mechanical unit '{matched_unit.name}' for spectrum enrichment")
                 except Exception as e:
                     import os
-                    if os.environ.get('HVAC_DEBUG_EXPORT'):
+                    if env_flag('HVAC_DEBUG_EXPORT'):
                         print(f"DEBUG: Could not match primary source to mechanical unit: {e}")
                 
                 # Derive drawing_set_id from the first component's drawing
@@ -219,7 +212,7 @@ class HVACPathCalculator:
                             drawing_set_id = drawing.drawing_set_id
                 except Exception as e:
                     import os
-                    if os.environ.get('HVAC_DEBUG_EXPORT'):
+                    if env_flag('HVAC_DEBUG_EXPORT'):
                         print(f"DEBUG: Could not derive drawing_set_id: {e}")
                 
                 hvac_path = HVACPath(
@@ -238,7 +231,7 @@ class HVACPathCalculator:
                 # Create segments using actual connections from drawing
                 created_segments: List[HVACSegment] = []
                 import os
-                debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+                debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
                 if debug_enabled:
                     print(f"DEBUG_PATH: Creating {len(segments)} segments from drawing data:")
                 for i, seg_data in enumerate(segments):
@@ -693,12 +686,10 @@ class HVACPathCalculator:
     def _build_path_data_within_session(self, hvac_path: HVACPath, session) -> Optional[Dict]:
         """Build path data within an active database session to avoid detached instances"""
         print(f"DEBUG_LEGACY: _build_path_data_within_session called for path {getattr(hvac_path, 'id', 'unknown')}")
-        # Feature flag to use PathDataBuilder instead of legacy method
-        try:
-            import os as _os
-            use_pdb = bool(_os.environ.get('HVAC_USE_PATH_DATA_BUILDER'))
-        except Exception:
-            use_pdb = False
+        # PathDataBuilder is the standard builder. HVAC_USE_PATH_DATA_BUILDER=0 is
+        # an explicit opt-out to the legacy builder below, for comparing results
+        # only. The legacy builder is also used if PathDataBuilder fails.
+        use_pdb = env_flag('HVAC_USE_PATH_DATA_BUILDER', default=True)
         if use_pdb:
             try:
                 from .path_data_builder import PathDataBuilder
@@ -740,7 +731,7 @@ class HVACPathCalculator:
             except Exception as _e:
                 print(f"DEBUG_PDB: PathDataBuilder failed with error: {_e}; falling back to legacy method")
         else:
-            print(f"DEBUG_LEGACY: This is the OLD method - PathDataBuilder is NOT being used!")
+            print("DEBUG_LEGACY: HVAC_USE_PATH_DATA_BUILDER is off - using the legacy path data builder")
         
         try:
             from models.mechanical import MechanicalUnit
@@ -1575,7 +1566,7 @@ class HVACPathCalculator:
         from models.mechanical import MechanicalUnit
         import os
         
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         with get_hvac_session() as session:
             # Try exact name match first
@@ -1683,7 +1674,7 @@ class HVACPathCalculator:
                 return []
 
             # Debug logging for segment ordering decisions
-            debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+            debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             if debug_enabled:
                 print(f"DEBUG: Starting segment ordering for {len(segments)} segments")
                 print(f"DEBUG: Preferred source component ID: {preferred_source_id}")
@@ -1806,7 +1797,7 @@ class HVACPathCalculator:
 
             return ordered if ordered else list(sorted(segments, key=lambda s: getattr(s, 'segment_order', 0)))
         except Exception as e:
-            if os.environ.get('HVAC_DEBUG_EXPORT'):
+            if env_flag('HVAC_DEBUG_EXPORT'):
                 print(f"DEBUG: Segment ordering failed with error: {e}, falling back to stored order")
             return list(sorted(segments, key=lambda s: getattr(s, 'segment_order', 0)))
     

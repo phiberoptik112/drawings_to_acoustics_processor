@@ -32,6 +32,7 @@ from typing import Tuple, Dict, List, Optional, Union
 import warnings
 import os
 from enum import Enum
+from utils.platform_utils import env_flag
 
 # Set up plotting style
 plt.style.use('seaborn-v0_8')
@@ -320,7 +321,7 @@ class JunctionElbowNoiseCalculator:
             Dictionary containing noise spectra for branch and main ducts
         """
         # Debug output controlled by environment variable
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         if debug_export_enabled:
             print("================================================")
             print("INSIDE THE JUNCTION ELBOW GENERATED NOISE CALCULATIONS")

@@ -18,6 +18,7 @@ import seaborn as sns
 from typing import Tuple, Dict, List, Optional
 import warnings
 from .acoustic_utilities import AcousticConstants
+from utils.platform_utils import env_flag
 
 # Set up plotting style
 plt.style.use('seaborn-v0_8')
@@ -158,7 +159,7 @@ class RectangularDuctCalculator:
             Dictionary with P/A ratio and attenuation values
         """
         import os
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_export_enabled:
             print(f"DEBUG_RECT_DUCT: get_unlined_attenuation called with:")
@@ -335,7 +336,7 @@ class RectangularDuctCalculator:
             Dictionary with attenuation values for all frequency bands
         """
         import os
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_export_enabled:
             print(f"DEBUG_RECT_2INCH: get_2inch_lining_attenuation called with:")
@@ -390,7 +391,7 @@ class RectangularDuctCalculator:
         Interpolate 2-inch lining attenuation for duct sizes not in reference data.
         """
         import os
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         # Find closest duct size for interpolation
         closest_size = min(self.lining_2inch_data.keys(),

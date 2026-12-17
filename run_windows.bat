@@ -25,8 +25,6 @@ if errorlevel 1 (
 :launch
 REM UTF-8 for all text I/O, matching macOS behaviour.
 set "PYTHONUTF8=1"
-REM Same HVAC calculation path as init.sh on macOS.
-if not defined HVAC_USE_PATH_DATA_BUILDER set "HVAC_USE_PATH_DATA_BUILDER=1"
 
 echo Starting Acoustic Analysis Tool...
 "%VENV_PY%" src\main.py %*

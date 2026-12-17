@@ -8,6 +8,7 @@ import logging
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 import json
+from utils.platform_utils import env_flag
 
 
 class HVACDebugLogger:
@@ -29,8 +30,7 @@ class HVACDebugLogger:
     def _setup_logger(self):
         """Initialize the logging configuration"""
         # Check environment variable for debug level
-        env_val = str(os.environ.get("HVAC_DEBUG_EXPORT", "")).strip().lower()
-        self.debug_enabled = env_val in {"1", "true", "yes", "on"}
+        self.debug_enabled = env_flag("HVAC_DEBUG_EXPORT")
         
         # Set up logging level
         debug_level = os.environ.get("HVAC_DEBUG_LEVEL", "INFO").upper()

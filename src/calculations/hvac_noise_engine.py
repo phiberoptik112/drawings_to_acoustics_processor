@@ -38,6 +38,7 @@ from .junction_elbow_generated_noise_calculations import JunctionElbowNoiseCalcu
 from .rectangular_elbows_calculations import RectangularElbowsCalculator
 from .receiver_correction import ReceiverRoomParams, apply_receiver_correction, UNCORRECTED_WARNING
 from .end_reflection_loss import erl_from_equation, erl_from_table_flush, compute_effective_diameter_rectangular
+from utils.platform_utils import env_flag
 # Note: Unlined rectangular duct calculations are handled by RectangularDuctCalculator.get_unlined_attenuation()
 
 
@@ -218,7 +219,7 @@ class HVACNoiseEngine:
             PathResult with complete analysis
         """
         # Enhanced debugging for calculation pipeline
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         if debug_export_enabled:
             print(f"\n===== [NOISE ENGINE] START | origin={origin} | path_id={path_id} =====")
             print(f"DEBUG_ENGINE: Received {len(path_elements)} path elements")
@@ -927,7 +928,7 @@ class HVACNoiseEngine:
             'generated_dba': None
         }
         
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         try:
             if debug_export_enabled:
@@ -993,7 +994,7 @@ class HVACNoiseEngine:
             'generated_dba': 0.0
         }
         
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_export_enabled:
             print("================================================")
@@ -1110,7 +1111,7 @@ class HVACNoiseEngine:
     
     def _calculate_fitting_effect_for_duct(self, element: PathElement) -> Optional[Dict[str, Any]]:
         """Calculate fitting effects for a duct segment that contains a fitting"""
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_export_enabled:
             print(f"DEBUG_FITTING: Starting fitting effect calculation for {element.element_id}")
@@ -1252,7 +1253,7 @@ class HVACNoiseEngine:
             'generated_dba': 0.0
         }
         
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         print(f"╔═══════════════════════════════════════════════════════════════╗")
         print(f"║  ELBOW EFFECT CALCULATION - STARTING                         ║")
@@ -1429,7 +1430,7 @@ class HVACNoiseEngine:
             'generated_dba': 0.0
         }
         
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         try:
             if debug_export_enabled:
@@ -1533,7 +1534,7 @@ class HVACNoiseEngine:
     
     def _calculate_terminal_effect(self, element: PathElement) -> Dict[str, Any]:
         """Calculate terminal unit effect including End Reflection Loss (ERL)"""
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         result: Dict[str, Any] = {
             'attenuation_spectrum': None,
@@ -1804,7 +1805,7 @@ class HVACNoiseEngine:
             Dictionary with calculation results (legacy format)
         """
         import os
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         try:
             if debug_export_enabled:
@@ -1859,7 +1860,7 @@ class HVACNoiseEngine:
     def _convert_path_data_to_elements(self, path_data: Dict) -> List[PathElement]:
         """Convert legacy path data format to PathElement objects"""
         elements = []
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         # Add source element
         source_component = path_data.get('source_component', {})
@@ -2081,7 +2082,7 @@ class HVACNoiseEngine:
     def _determine_element_type(self, segment: Dict) -> str:
         """Determine the element type based on segment properties"""
         import re
-        debug_export_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         # Allow explicit override from builder
         try:

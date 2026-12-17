@@ -8,6 +8,30 @@ import sys
 
 IS_WINDOWS = sys.platform == "win32"
 
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+_FALSE_VALUES = {"0", "false", "no", "off", ""}
+
+
+def env_flag(name, default=False):
+    """Read an on/off environment variable as a real boolean.
+
+    "1", "true", "yes", "on" (any case) are on; "0", "false", "no", "off" and
+    the empty string are off. An unset variable, or any other value, gives
+    ``default``. The environment is read on every call, so flags switched at
+    runtime (e.g. from the HVAC debug dialog) take effect immediately.
+
+    Plain ``os.environ.get(name)`` is not enough: it treats "0" as on.
+    """
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    value = value.strip().lower()
+    if value in _TRUE_VALUES:
+        return True
+    if value in _FALSE_VALUES:
+        return False
+    return default
+
 
 def configure_stdio():
     """Make console output safe for non-ASCII text on every platform.
