@@ -508,14 +508,35 @@ class Space(Base):
         return calculate_space_mechanical_noise(self)
     
     def get_mechanical_noise_status(self):
-        """Get a summary of mechanical background noise status"""
+        """Get a summary of mechanical background noise status.
+
+        ``sources_excluded`` counts sources (duct paths, in-space sources,
+        radiated equipment) left out of the NC because no room sound pressure
+        could be calculated; ``warnings`` says why. When any are excluded the
+        message says so, since the real NC may be higher.
+        """
         noise_results = self.calculate_mechanical_background_noise()
-        
+        excluded = int(noise_results.get('sources_excluded') or 0)
+        source_notes = list(noise_results.get('warnings') or [])
+        excluded_note = f"{excluded} source(s) left out: receiver room data missing" if excluded else ""
+
         if not noise_results.get('success'):
+            if excluded:
+                # Sources exist, but none could be converted to room Lp
+                return {
+                    'status': 'uncorrected',
+                    'message': f'No NC: {excluded_note}',
+                    'nc_rating': None,
+                    'sources_excluded': excluded,
+                    'warnings': source_notes,
+                    'color': '#f39c12'  # Orange
+                }
             return {
                 'status': 'no_hvac',
                 'message': 'No HVAC systems serving this space',
                 'nc_rating': None,
+                'sources_excluded': 0,
+                'warnings': source_notes,
                 'color': '#95a5a6'  # Gray
             }
         
@@ -527,6 +548,8 @@ class Space(Base):
                 'status': 'calculation_error',
                 'message': f'Error calculating noise from {paths_count} HVAC paths',
                 'nc_rating': None,
+                'sources_excluded': excluded,
+                'warnings': source_notes,
                 'color': '#e74c3c'  # Red
             }
         
@@ -547,12 +570,17 @@ class Space(Base):
             status = 'loud'
             color = '#e74c3c'  # Red
             message = f'NC {nc_rating} - May be too loud for quiet activities'
+
+        if excluded:
+            message += f' ({excluded_note}; actual NC may be higher)'
         
         return {
             'status': status,
             'message': message,
             'nc_rating': nc_rating,
             'paths_analyzed': paths_count,
+            'sources_excluded': excluded,
+            'warnings': source_notes,
             'color': color
         }
 

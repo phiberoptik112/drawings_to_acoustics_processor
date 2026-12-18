@@ -286,7 +286,8 @@ class TestSameAnswerEverywhere:
 # ---------------------------------------------------------------------------
 
 def test_space_total_is_energy_sum_of_lp(monkeypatch):
-    from calculations.space_noise_service import SpaceNoiseService, RadiatedNoiseContribution
+    from calculations.space_noise_service import (
+        SpaceNoiseService, RadiatedNoiseContribution, SourceContribution)
 
     path_lp = apply_receiver_correction(LOUD, single(4000, 10)).lp_spectrum
     radiated_lp = [40, 38, 35, 31, 28, 24, 20, 16]
@@ -301,7 +302,9 @@ def test_space_total_is_energy_sum_of_lp(monkeypatch):
                 return SpectrumProcessor.calculate_nc_rating(spectrum)
     service.path_calculator = PathCalc()
 
-    monkeypatch.setattr(service, '_calculate_path_spectrum', lambda path, warnings=None: path_lp)
+    monkeypatch.setattr(service, '_calculate_path_lp', lambda path, overrides=None: SourceContribution(
+        kind='path', source_id=1, name='Supply 1', included=True, spectrum=path_lp))
+    monkeypatch.setattr(service, '_calculate_space_source_contributions', lambda space, overrides=None: [])
     monkeypatch.setattr(service, '_calculate_radiated_contributions', lambda space: {
         'contributions': [RadiatedNoiseContribution(1, 'VAV', 'vav', 'above_ceiling', None, radiated_lp)],
         'total_energy': {f: 10 ** (v / 10) for f, v in zip([63, 125, 250, 500, 1000, 2000, 4000, 8000], radiated_lp)},
@@ -319,15 +322,16 @@ def test_space_total_is_energy_sum_of_lp(monkeypatch):
 
 
 def test_space_total_leaves_out_uncorrected_path(monkeypatch):
-    from calculations.space_noise_service import SpaceNoiseService
+    from calculations.space_noise_service import SpaceNoiseService, SourceContribution
 
     service = SpaceNoiseService.__new__(SpaceNoiseService)
 
-    def no_lp(path, warnings=None):
-        warnings.append("receiver room data missing (room volume)")
-        return None
+    def no_lp(path, overrides=None):
+        return SourceContribution(kind='path', source_id=path.id, name=path.name, included=False,
+                                  warnings=["receiver room data missing (room volume)"])
 
-    monkeypatch.setattr(service, '_calculate_path_spectrum', no_lp)
+    monkeypatch.setattr(service, '_calculate_path_lp', no_lp)
+    monkeypatch.setattr(service, '_calculate_space_source_contributions', lambda space, overrides=None: [])
     monkeypatch.setattr(service, '_calculate_radiated_contributions', lambda space: None)
 
     class Path:

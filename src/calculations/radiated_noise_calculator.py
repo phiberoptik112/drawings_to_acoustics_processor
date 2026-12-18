@@ -41,6 +41,13 @@ class RadiatedNoiseCalculator:
         'roof_deck': None,  # Use STC-to-TL conversion
     }
 
+    # Values assumed when the component or space leaves them blank. Every use is
+    # reported in the result's 'warnings' so the assumption shows with the NC.
+    DEFAULT_DISTANCE_TO_RECEIVER_FT = 5.0
+    DEFAULT_PLENUM_HEIGHT_FT = 3.0
+    DEFAULT_HEIGHT_ABOVE_ROOF_FT = 10.0
+    DEFAULT_ROOF_STC = 35
+
     # Octave band center frequencies (8-band for compatibility with existing system)
     FREQUENCIES_8_BAND = [63, 125, 250, 500, 1000, 2000, 4000, 8000]
     FREQUENCIES_6_BAND = [125, 250, 500, 1000, 2000, 4000]
@@ -216,6 +223,7 @@ class RadiatedNoiseCalculator:
             'receiver_lp_spectrum': receiver_lp,
             'nc_contribution': nc_rating,
             'dba_contribution': dba,
+            'warnings': list(correction.warnings),
             'placement': 'above_ceiling',
             'ceiling_type': ceiling_type,
             'ceiling_attenuation': ceiling_attn_8band,
@@ -242,9 +250,11 @@ class RadiatedNoiseCalculator:
         """
         # Get roof assembly STC
         roof_stc = getattr(receiver_space, 'roof_assembly_stc', None)
+        assumptions: List[str] = []
         if roof_stc is None:
             # Default STC for typical lightweight roof
-            roof_stc = 35
+            roof_stc = self.DEFAULT_ROOF_STC
+            assumptions.append(f"Roof assembly STC not set; STC {roof_stc} (lightweight roof) assumed")
 
         # Convert STC to TL per frequency
         roof_tl_6band = self.stc_to_tl(roof_stc)
@@ -261,7 +271,8 @@ class RadiatedNoiseCalculator:
             transmitted_lw, distance_ft, self._room_volume(receiver_space)
         )
         if not correction.applied:
-            return self._uncorrected_result(source_lw_spectrum, transmitted_lw, correction.warnings)
+            return self._uncorrected_result(source_lw_spectrum, transmitted_lw,
+                                            assumptions + correction.warnings)
         receiver_lp = correction.lp_spectrum
 
         # Calculate NC and dBA
@@ -274,6 +285,7 @@ class RadiatedNoiseCalculator:
             'receiver_lp_spectrum': receiver_lp,
             'nc_contribution': nc_rating,
             'dba_contribution': dba,
+            'warnings': assumptions + list(correction.warnings),
             'placement': 'rooftop',
             'roof_stc': roof_stc,
             'roof_tl': roof_tl_8band,
@@ -346,6 +358,7 @@ class RadiatedNoiseCalculator:
             'receiver_lp_spectrum': receiver_lp,
             'nc_contribution': nc_rating,
             'dba_contribution': dba,
+            'warnings': list(correction.warnings),
             'placement': 'in_plenum',
             'plenum_height_ft': plenum_height_ft,
             'plenum_distance_loss': plenum_distance_loss,
@@ -393,6 +406,7 @@ class RadiatedNoiseCalculator:
             'receiver_lp_spectrum': receiver_lp,
             'nc_contribution': nc_rating,
             'dba_contribution': dba,
+            'warnings': list(correction.warnings),
             'placement': 'exposed_in_space',
         }
 
@@ -415,9 +429,15 @@ class RadiatedNoiseCalculator:
         Returns:
             Dictionary with calculation results
         """
+        assumptions: List[str] = []
+
         # Get radiated spectrum from component or use provided
         if source_lw_spectrum is None:
             source_lw_spectrum = self._get_component_radiated_spectrum(component)
+            if source_lw_spectrum:
+                assumptions.append(
+                    f"Radiated spectrum estimated from overall level "
+                    f"{float(component.noise_level):g} dB(A) with a typical HVAC shape")
 
         if not source_lw_spectrum or len(source_lw_spectrum) != 8:
             # Return empty result if no valid spectrum
@@ -429,38 +449,65 @@ class RadiatedNoiseCalculator:
                 'dba_contribution': None,
                 'placement': None,
                 'error': 'No valid radiated spectrum available',
+                'warnings': ['No valid radiated spectrum available'],
             }
 
         # Resolve placement context
         placement = component.get_resolved_placement(receiver_space)
 
-        # Get distance parameters
-        distance_ft = getattr(component, 'distance_to_receiver_ft', None) or 5.0
-        height_above_roof = getattr(component, 'height_above_roof_ft', None) or 10.0
+        # Get distance parameters. Blank values are assumed and reported, never silent.
+        distance_ft = self._positive(getattr(component, 'distance_to_receiver_ft', None))
+        if distance_ft is None:
+            distance_ft = self.DEFAULT_DISTANCE_TO_RECEIVER_FT
+            assumptions.append(f"Distance to receiver not set; {distance_ft:g} ft assumed")
 
         # Calculate based on placement
-        if placement == 'above_ceiling':
-            return self.calculate_above_ceiling(
-                source_lw_spectrum, receiver_space, distance_ft
-            )
-        elif placement == 'rooftop':
-            return self.calculate_rooftop(
-                source_lw_spectrum, receiver_space, height_above_roof + distance_ft
+        if placement == 'rooftop':
+            height_above_roof = self._positive(getattr(component, 'height_above_roof_ft', None))
+            if height_above_roof is None:
+                height_above_roof = self.DEFAULT_HEIGHT_ABOVE_ROOF_FT
+                assumptions.append(f"Height above roof not set; {height_above_roof:g} ft assumed")
+            receiver_distance = height_above_roof + distance_ft
+            result = self.calculate_rooftop(
+                source_lw_spectrum, receiver_space, receiver_distance
             )
         elif placement == 'in_plenum':
-            plenum_height = getattr(component, 'distance_to_receiver_ft', 3.0) or 3.0
-            return self.calculate_in_plenum(
+            # The component has no plenum-height field: the receiver distance doubles
+            # as the equipment-to-ceiling distance, as before. Say so in the result.
+            if getattr(component, 'distance_to_receiver_ft', None):
+                plenum_height = distance_ft
+                assumptions.append(f"Plenum height taken from the distance to receiver ({plenum_height:g} ft)")
+            else:
+                plenum_height = self.DEFAULT_PLENUM_HEIGHT_FT
+                assumptions.append(f"Plenum height not set; {plenum_height:g} ft assumed")
+            receiver_distance = distance_ft
+            result = self.calculate_in_plenum(
                 source_lw_spectrum, receiver_space, plenum_height, distance_ft
             )
         elif placement == 'exposed_in_space':
-            return self.calculate_exposed(
+            receiver_distance = distance_ft
+            result = self.calculate_exposed(
                 source_lw_spectrum, receiver_space, distance_ft
             )
         else:
-            # Default to above_ceiling
-            return self.calculate_above_ceiling(
+            if placement != 'above_ceiling':
+                assumptions.append(f"Unknown placement {placement!r}; treated as above ceiling")
+            receiver_distance = distance_ft
+            result = self.calculate_above_ceiling(
                 source_lw_spectrum, receiver_space, distance_ft
             )
+
+        result['distance_ft'] = receiver_distance
+        result['warnings'] = assumptions + list(result.get('warnings') or [])
+        return result
+
+    @staticmethod
+    def _positive(value) -> Optional[float]:
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return None
+        return v if v > 0 else None
 
     def _get_component_radiated_spectrum(self, component) -> Optional[List[float]]:
         """
