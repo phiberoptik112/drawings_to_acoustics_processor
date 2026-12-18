@@ -1,3 +1,4 @@
+import logging
 import math
 import os
 from typing import Union, Optional
@@ -7,6 +8,8 @@ from PySide6.QtGui import QPainter, QPen, QBrush, QColor, QFont
 from drawing.drawing_tools import DrawingToolManager, ToolType
 from drawing.scale_manager import ScaleManager
 from drawing.component_glyphs import draw_component_glyph, draw_loose_end, component_label
+
+logger = logging.getLogger(__name__)
 
 
 # Cursor per tool; SELECT switches to hand cursors over elements
@@ -170,9 +173,7 @@ class DrawingOverlay(QWidget):
             key = id(element)
             if key not in self._warned_pageless:
                 self._warned_pageless.add(key)
-                print(f"WARNING: hiding overlay {element.get('type', 'element')} with no "
-                      f"page_number (db ids: comp={element.get('db_component_id')}, "
-                      f"seg={element.get('db_segment_id')}, path={element.get('hvac_path_id')})")
+                logger.warning("Hiding overlay %s with no page_number (db ids: comp=%s, seg=%s, path=%s)", element.get('type', 'element'), element.get('db_component_id'), element.get('db_segment_id'), element.get('hvac_path_id'))
             return False
         return page == self.current_page
 
@@ -225,7 +226,7 @@ class DrawingOverlay(QWidget):
                         self.current_page
                     )
         except Exception as e:
-            print(f"DEBUG: Error setting up component tool duplicate checker: {e}")
+            logger.warning("Error setting up component tool duplicate checker: %s", e)
 
     def set_zoom_factor(self, zoom_factor: float):
         """Recompute on-screen coordinates from base geometry at given zoom."""
@@ -428,7 +429,7 @@ class DrawingOverlay(QWidget):
             self.update_segment_tool_components()
             self.update()
         except Exception as e:
-            print(f"DEBUG: set_zoom_factor error: {e}")
+            logger.warning("set_zoom_factor error: %s", e)
     
     def compute_path_bounding_rect(self, path_id: int):
         try:
@@ -717,12 +718,7 @@ class DrawingOverlay(QWidget):
         ratio = getattr(self.scale_manager, 'scale_ratio', 1.0)
         needs_cal = getattr(self.scale_manager, '_needs_calibration', False)
         if needs_cal or ratio in (1.0, 10.0):
-            print(
-                f"WARNING: drawing_overlay: scale_ratio={ratio} is a placeholder "
-                f"(_needs_calibration={needs_cal}). "
-                f"Areas calculated now will be inaccurate until the drawing scale "
-                f"is properly calibrated via the Scale dialog."
-            )
+            logger.warning("scale_ratio=%s is a placeholder (_needs_calibration=%s). Areas calculated now will be inaccurate until the drawing scale is properly calibrated via the Scale dialog.", ratio, needs_cal)
 
     def handle_element_created(self, element_data):
         element_type = element_data.get('type')
@@ -756,7 +752,7 @@ class DrawingOverlay(QWidget):
                     'saved_zoom': self._current_zoom_factor
                 })
             except Exception as e:
-                print(f"DEBUG: polygon metrics error: {e}")
+                logger.warning("Polygon metrics error: %s", e)
             self.polygons.append(element_data)
             self._base_dirty = True
             
@@ -771,7 +767,7 @@ class DrawingOverlay(QWidget):
             
             if placement_status['near_visible']:
                 # BLOCK placement - too close to component in visible path
-                print(f"DEBUG: BLOCKED component placement at ({x}, {y}) - too close to visible path component")
+                logger.debug("DEBUG: BLOCKED component placement at (%s, %s) - too close to visible path component", x, y)
                 self.placement_blocked.emit({
                     'type': 'component',
                     'reason': 'near_visible_path',
@@ -784,7 +780,7 @@ class DrawingOverlay(QWidget):
             
             if placement_status['near_hidden']:
                 # ALLOW placement but mark for potential future linking
-                print(f"DEBUG: ALLOWED component at ({x}, {y}) - near hidden path component (marked for linking)")
+                logger.debug("DEBUG: ALLOWED component at (%s, %s) - near hidden path component (marked for linking)", x, y)
                 element_data['_near_hidden_path_id'] = placement_status['path_id']
                 existing_comp = placement_status['existing_component']
                 if existing_comp:
@@ -806,9 +802,9 @@ class DrawingOverlay(QWidget):
             try:
                 self.attach_component_to_nearby_segments(element_data, threshold_px=20)
             except Exception as e:
-                print(f"DEBUG: attach_component_to_nearby_segments error: {e}")
+                logger.warning("attach_component_to_nearby_segments error: %s", e)
             self._base_dirty = True
-            print(f"DEBUG: Created component with ID {element_data['_element_id']} at ({element_data.get('x')}, {element_data.get('y')})")
+            logger.debug("DEBUG: Created component with ID %s at (%s, %s)", element_data['_element_id'], element_data.get('x'), element_data.get('y'))
             
         elif element_type == 'segment':
             # Assign unique element ID if not already present
@@ -841,7 +837,7 @@ class DrawingOverlay(QWidget):
                 pass
             self.segments.append(element_data)
             self._base_dirty = True
-            print(f"DEBUG: Created segment with ID {element_data['_element_id']} from ({element_data.get('start_x')}, {element_data.get('start_y')}) to ({element_data.get('end_x')}, {element_data.get('end_y')})")
+            logger.debug("DEBUG: Created segment with ID %s from (%s, %s) to (%s, %s)", element_data['_element_id'], element_data.get('start_x'), element_data.get('start_y'), element_data.get('end_x'), element_data.get('end_y'))
             
         elif element_type == 'measurement':
             length_pixels = element_data.get('length_pixels', 0)
@@ -899,7 +895,7 @@ class DrawingOverlay(QWidget):
                 except Exception:
                     pass
         except Exception as e:
-            print(f"Error drawing overlay: {e}")
+            logger.error("Error drawing overlay: %s", e)
             
     def draw_rectangles(self, painter):
         for rect_data in self.rectangles:
@@ -1061,13 +1057,13 @@ class DrawingOverlay(QWidget):
         try:
             import time
             start_time = time.time()
-            print("\n=== ELEMENT MATCHING DEBUG: Starting Element ID Assignment ===")
-            print(f"DEBUG: Processing {len(self.components or [])} components for element ID assignment")
+            logger.debug("\n=== ELEMENT MATCHING DEBUG: Starting Element ID Assignment ===")
+            logger.debug("DEBUG: Processing %s components for element ID assignment", len(self.components or []))
 
             # Assign deterministic element IDs when possible (DB-backed), else generate.
             for i, comp in enumerate(self.components or []):
                 if not isinstance(comp, dict):
-                    print(f"DEBUG: Component {i} is not a dict, skipping: {type(comp)}")
+                    logger.debug("DEBUG: Component %s is not a dict, skipping: %s", i, type(comp))
                     continue
 
                 existing_elem_id = comp.get('_element_id')
@@ -1076,41 +1072,41 @@ class DrawingOverlay(QWidget):
                 comp_type = comp.get('component_type', 'unknown')
                 comp_pos = f"({comp.get('x', 0)}, {comp.get('y', 0)})"
 
-                print(f"DEBUG: Component {i} [{comp_type}] at {comp_pos}:")
-                print(f"  - Existing element_id: {existing_elem_id}")
-                print(f"  - DB ID: {db_id}")
-                print(f"  - Component ID: {comp_id}")
+                logger.debug("DEBUG: Component %s [%s] at %s:", i, comp_type, comp_pos)
+                logger.debug("  - Existing element_id: %s", existing_elem_id)
+                logger.debug("  - DB ID: %s", db_id)
+                logger.debug("  - Component ID: %s", comp_id)
 
                 # Ensure saved_zoom is set BEFORE any continue statements
                 if 'saved_zoom' not in comp or comp.get('saved_zoom') is None:
                     comp['saved_zoom'] = self._current_zoom_factor
-                    print(f"  -> ASSIGNED saved_zoom: {self._current_zoom_factor}")
+                    logger.debug("  -> ASSIGNED saved_zoom: %s", self._current_zoom_factor)
 
                 if existing_elem_id:
-                    print(f"  -> SKIPPED element_id: Already has '{existing_elem_id}'")
+                    logger.debug("  -> SKIPPED element_id: Already has '%s'", existing_elem_id)
                     continue
 
                 if db_id is not None:
                     new_elem_id = f"dbcomp_{db_id}"
                     comp['_element_id'] = new_elem_id
-                    print(f"  -> ASSIGNED DB-based element_id: '{new_elem_id}'")
+                    logger.debug("  -> ASSIGNED DB-based element_id: '%s'", new_elem_id)
                 elif comp_id is not None:
                     new_elem_id = f"de_{comp_id}"
                     comp['_element_id'] = new_elem_id
-                    print(f"  -> ASSIGNED component-based element_id: '{new_elem_id}'")
+                    logger.debug("  -> ASSIGNED component-based element_id: '%s'", new_elem_id)
                 else:
                     new_elem_id = self._generate_element_id()
                     comp['_element_id'] = new_elem_id
-                    print(f"  -> ASSIGNED generated element_id: '{new_elem_id}'")
+                    logger.debug("  -> ASSIGNED generated element_id: '%s'", new_elem_id)
 
             # Index components for fast lookup
-            print("\n=== ELEMENT MATCHING DEBUG: Building Component Indexes ===")
+            logger.debug("\n=== ELEMENT MATCHING DEBUG: Building Component Indexes ===")
             index_by_elem_id: dict[str, dict] = {}
             index_by_db_id: dict[object, dict] = {}
 
             for i, comp in enumerate(self.components or []):
                 if not isinstance(comp, dict):
-                    print(f"DEBUG: Index - Component {i} not dict, skipping")
+                    logger.debug("DEBUG: Index - Component %s not dict, skipping", i)
                     continue
 
                 eid = comp.get('_element_id')
@@ -1119,54 +1115,54 @@ class DrawingOverlay(QWidget):
 
                 if eid:
                     index_by_elem_id[str(eid)] = comp
-                    print(f"DEBUG: Index - Added to elem_id index: '{eid}' -> {comp_type}")
+                    logger.debug("DEBUG: Index - Added to elem_id index: '%s' -> %s", eid, comp_type)
 
                 if db_id is not None:
                     index_by_db_id[db_id] = comp
-                    print(f"DEBUG: Index - Added to db_id index: '{db_id}' -> {comp_type}")
+                    logger.debug("DEBUG: Index - Added to db_id index: '%s' -> %s", db_id, comp_type)
 
                 if not eid and db_id is None:
-                    print(f"DEBUG: Index - WARNING: Component {i} [{comp_type}] has no indexable IDs")
+                    logger.debug("DEBUG: Index - WARNING: Component %s [%s] has no indexable IDs", i, comp_type)
 
-            print(f"DEBUG: Index - Built elem_id index with {len(index_by_elem_id)} entries")
-            print(f"DEBUG: Index - Built db_id index with {len(index_by_db_id)} entries")
-            print(f"DEBUG: Index - elem_id keys: {list(index_by_elem_id.keys())}")
-            print(f"DEBUG: Index - db_id keys: {list(index_by_db_id.keys())}")
+            logger.debug("DEBUG: Index - Built elem_id index with %s entries", len(index_by_elem_id))
+            logger.debug("DEBUG: Index - Built db_id index with %s entries", len(index_by_db_id))
+            logger.debug("DEBUG: Index - elem_id keys: %s", list(index_by_elem_id.keys()))
+            logger.debug("DEBUG: Index - db_id keys: %s", list(index_by_db_id.keys()))
 
             indexing_time = time.time()
-            print(f"DEBUG: PERFORMANCE - Element ID assignment and indexing took {(indexing_time - start_time)*1000:.1f}ms")
+            logger.debug("DEBUG: PERFORMANCE - Element ID assignment and indexing took %.1fms", (indexing_time - start_time) * 1000)
 
             def _extract_endpoint_ids(seg: dict, key_prefix: str) -> tuple[Optional[str], Optional[object]]:
                 """Return (element_id, db_component_id) for endpoint."""
                 seg_desc = f"{seg.get('start_x', 0)},{seg.get('start_y', 0)} -> {seg.get('end_x', 0)},{seg.get('end_y', 0)}"
-                print(f"DEBUG: Extracting {key_prefix} endpoint IDs for segment [{seg_desc}]")
+                logger.debug("DEBUG: Extracting %s endpoint IDs for segment [%s]", key_prefix, seg_desc)
 
                 elem_id = seg.get(f"{key_prefix}_element_id")
                 db_id = seg.get(f"{key_prefix}_db_component_id")
-                print(f"  - Direct {key_prefix}_element_id: {elem_id}")
-                print(f"  - Direct {key_prefix}_db_component_id: {db_id}")
+                logger.debug("  - Direct %s_element_id: %s", key_prefix, elem_id)
+                logger.debug("  - Direct %s_db_component_id: %s", key_prefix, db_id)
 
                 # Back-compat: pull from embedded component dict if present
                 embedded = seg.get(f"{key_prefix}_component")
                 if isinstance(embedded, dict):
-                    print(f"  - Found embedded {key_prefix}_component: {embedded.get('component_type', 'unknown')}")
+                    logger.debug("  - Found embedded %s_component: %s", key_prefix, embedded.get('component_type', 'unknown'))
                     if elem_id is None:
                         elem_id = embedded.get('_element_id')
-                        print(f"  - Extracted element_id from embedded: {elem_id}")
+                        logger.debug("  - Extracted element_id from embedded: %s", elem_id)
                     if db_id is None:
                         db_id = embedded.get('db_component_id') or embedded.get('hvac_component_id')
-                        print(f"  - Extracted db_id from embedded: {db_id}")
+                        logger.debug("  - Extracted db_id from embedded: %s", db_id)
                 else:
-                    print(f"  - No embedded {key_prefix}_component found")
+                    logger.debug("  - No embedded %s_component found", key_prefix)
 
                 # Normalize element id to string to match index
                 elem_id_str = str(elem_id) if elem_id is not None else None
-                print(f"  -> Final normalized IDs: elem_id='{elem_id_str}', db_id='{db_id}'")
+                logger.debug("  -> Final normalized IDs: elem_id='%s', db_id='%s'", elem_id_str, db_id)
                 return elem_id_str, db_id
 
             def _resolve_component_for_endpoint(seg: dict, key_prefix: str) -> Optional[dict]:
                 seg_desc = f"{seg.get('start_x', 0)},{seg.get('start_y', 0)} -> {seg.get('end_x', 0)},{seg.get('end_y', 0)}"
-                print(f"\nDEBUG: Resolving {key_prefix} endpoint for segment [{seg_desc}]")
+                logger.debug("\nDEBUG: Resolving %s endpoint for segment [%s]", key_prefix, seg_desc)
 
                 elem_id_str, db_id = _extract_endpoint_ids(seg, key_prefix)
 
@@ -1175,31 +1171,31 @@ class DrawingOverlay(QWidget):
                     resolved = index_by_elem_id[elem_id_str]
                     comp_type = resolved.get('component_type', 'unknown')
                     comp_pos = f"({resolved.get('x', 0)}, {resolved.get('y', 0)})"
-                    print(f"  -> STRATEGY 1 SUCCESS: Element ID lookup '{elem_id_str}' -> {comp_type} at {comp_pos}")
+                    logger.debug("  -> STRATEGY 1 SUCCESS: Element ID lookup '%s' -> %s at %s", elem_id_str, comp_type, comp_pos)
                     return resolved
                 elif elem_id_str:
-                    print(f"  -> STRATEGY 1 FAILED: Element ID '{elem_id_str}' not found in index")
+                    logger.debug("  -> STRATEGY 1 FAILED: Element ID '%s' not found in index", elem_id_str)
                 else:
-                    print(f"  -> STRATEGY 1 SKIPPED: No element ID available")
+                    logger.debug("  -> STRATEGY 1 SKIPPED: No element ID available")
 
                 # Strategy 2: DB ID lookup
                 if db_id is not None and db_id in index_by_db_id:
                     resolved = index_by_db_id[db_id]
                     comp_type = resolved.get('component_type', 'unknown')
                     comp_pos = f"({resolved.get('x', 0)}, {resolved.get('y', 0)})"
-                    print(f"  -> STRATEGY 2 SUCCESS: DB ID lookup '{db_id}' -> {comp_type} at {comp_pos}")
+                    logger.debug("  -> STRATEGY 2 SUCCESS: DB ID lookup '%s' -> %s at %s", db_id, comp_type, comp_pos)
                     return resolved
                 elif db_id is not None:
-                    print(f"  -> STRATEGY 2 FAILED: DB ID '{db_id}' not found in index")
+                    logger.debug("  -> STRATEGY 2 FAILED: DB ID '%s' not found in index", db_id)
                 else:
-                    print(f"  -> STRATEGY 2 SKIPPED: No DB ID available")
+                    logger.debug("  -> STRATEGY 2 SKIPPED: No DB ID available")
 
                 # Strategy 3: Coordinate/type matching (last resort)
                 embedded = seg.get(f"{key_prefix}_component")
                 if isinstance(embedded, dict):
                     emb_type = embedded.get('component_type', 'unknown')
                     emb_pos = f"({embedded.get('x', 0)}, {embedded.get('y', 0)})"
-                    print(f"  -> STRATEGY 3: Coordinate matching for embedded {emb_type} at {emb_pos}")
+                    logger.debug("  -> STRATEGY 3: Coordinate matching for embedded %s at %s", emb_type, emb_pos)
 
                     match_attempts = 0
                     for c in (self.components or []):
@@ -1208,30 +1204,30 @@ class DrawingOverlay(QWidget):
                             if self._components_match(c, embedded):
                                 comp_type = c.get('component_type', 'unknown')
                                 comp_pos = f"({c.get('x', 0)}, {c.get('y', 0)})"
-                                print(f"    -> STRATEGY 3 SUCCESS: Coordinate match after {match_attempts} attempts -> {comp_type} at {comp_pos}")
+                                logger.debug("    -> STRATEGY 3 SUCCESS: Coordinate match after %s attempts -> %s at %s", match_attempts, comp_type, comp_pos)
                                 return c
-                    print(f"    -> STRATEGY 3 FAILED: No coordinate match after {match_attempts} attempts")
+                    logger.debug("    -> STRATEGY 3 FAILED: No coordinate match after %s attempts", match_attempts)
                 else:
-                    print(f"  -> STRATEGY 3 SKIPPED: No embedded component for coordinate matching")
+                    logger.debug("  -> STRATEGY 3 SKIPPED: No embedded component for coordinate matching")
 
-                print(f"  -> ALL STRATEGIES FAILED: No component found for {key_prefix} endpoint")
+                logger.debug("  -> ALL STRATEGIES FAILED: No component found for %s endpoint", key_prefix)
                 return None
 
-            print(f"\n=== ELEMENT MATCHING DEBUG: Processing {len(self.segments or [])} segments ===\n")
+            logger.debug("\n=== ELEMENT MATCHING DEBUG: Processing %s segments ===\n", len(self.segments or []))
 
             for seg_idx, seg in enumerate(self.segments or []):
                 if not isinstance(seg, dict):
-                    print(f"DEBUG: Segment {seg_idx} is not a dict, skipping")
+                    logger.debug("DEBUG: Segment %s is not a dict, skipping", seg_idx)
                     continue
 
                 seg_desc = f"{seg.get('start_x', 0)},{seg.get('start_y', 0)} -> {seg.get('end_x', 0)},{seg.get('end_y', 0)}"
-                print(f"\n--- Processing Segment {seg_idx} [{seg_desc}] ---")
+                logger.debug("\n--- Processing Segment %s [%s] ---", seg_idx, seg_desc)
 
                 # Resolve canonical endpoint components
-                print("\n** Resolving FROM endpoint **")
+                logger.debug("\n** Resolving FROM endpoint **")
                 from_canon = _resolve_component_for_endpoint(seg, 'from')
                 if from_canon is not None:
-                    print(f"DEBUG: FROM endpoint resolved successfully")
+                    logger.debug("DEBUG: FROM endpoint resolved successfully")
                     seg['from_component'] = from_canon
                     seg['from_element_id'] = from_canon.get('_element_id')
                     seg['from_db_component_id'] = from_canon.get('db_component_id') or from_canon.get('hvac_component_id')
@@ -1247,18 +1243,18 @@ class DrawingOverlay(QWidget):
                         seg['start_y'] = new_start_y
 
                         if old_start_x != new_start_x or old_start_y != new_start_y:
-                            print(f"  -> COORDINATE SYNC: start ({old_start_x}, {old_start_y}) -> ({new_start_x}, {new_start_y})")
+                            logger.debug("  -> COORDINATE SYNC: start (%s, %s) -> (%s, %s)", old_start_x, old_start_y, new_start_x, new_start_y)
                         else:
-                            print(f"  -> COORDINATE SYNC: start coordinates unchanged ({new_start_x}, {new_start_y})")
+                            logger.debug("  -> COORDINATE SYNC: start coordinates unchanged (%s, %s)", new_start_x, new_start_y)
                     except Exception as e:
-                        print(f"  -> COORDINATE SYNC ERROR: Failed to sync start coordinates: {e}")
+                        logger.debug("  -> COORDINATE SYNC ERROR: Failed to sync start coordinates: %s", e)
                 else:
-                    print(f"DEBUG: FROM endpoint resolution failed")
+                    logger.debug("DEBUG: FROM endpoint resolution failed")
 
-                print("\n** Resolving TO endpoint **")
+                logger.debug("\n** Resolving TO endpoint **")
                 to_canon = _resolve_component_for_endpoint(seg, 'to')
                 if to_canon is not None:
-                    print(f"DEBUG: TO endpoint resolved successfully")
+                    logger.debug("DEBUG: TO endpoint resolved successfully")
                     seg['to_component'] = to_canon
                     seg['to_element_id'] = to_canon.get('_element_id')
                     seg['to_db_component_id'] = to_canon.get('db_component_id') or to_canon.get('hvac_component_id')
@@ -1273,45 +1269,42 @@ class DrawingOverlay(QWidget):
                         seg['end_y'] = new_end_y
 
                         if old_end_x != new_end_x or old_end_y != new_end_y:
-                            print(f"  -> COORDINATE SYNC: end ({old_end_x}, {old_end_y}) -> ({new_end_x}, {new_end_y})")
+                            logger.debug("  -> COORDINATE SYNC: end (%s, %s) -> (%s, %s)", old_end_x, old_end_y, new_end_x, new_end_y)
                         else:
-                            print(f"  -> COORDINATE SYNC: end coordinates unchanged ({new_end_x}, {new_end_y})")
+                            logger.debug("  -> COORDINATE SYNC: end coordinates unchanged (%s, %s)", new_end_x, new_end_y)
                     except Exception as e:
-                        print(f"  -> COORDINATE SYNC ERROR: Failed to sync end coordinates: {e}")
+                        logger.debug("  -> COORDINATE SYNC ERROR: Failed to sync end coordinates: %s", e)
                 else:
-                    print(f"DEBUG: TO endpoint resolution failed")
+                    logger.debug("DEBUG: TO endpoint resolution failed")
 
                 # Summary for this segment
                 final_desc = f"{seg.get('start_x', 0)},{seg.get('start_y', 0)} -> {seg.get('end_x', 0)},{seg.get('end_y', 0)}"
                 from_status = "LINKED" if from_canon else "UNLINKED"
                 to_status = "LINKED" if to_canon else "UNLINKED"
-                print(f"DEBUG: Segment {seg_idx} final state: [{final_desc}] FROM:{from_status} TO:{to_status}")
+                logger.debug("DEBUG: Segment %s final state: [%s] FROM:%s TO:%s", seg_idx, final_desc, from_status, to_status)
 
             segment_processing_time = time.time()
-            print(f"DEBUG: PERFORMANCE - Segment processing took {(segment_processing_time - indexing_time)*1000:.1f}ms")
+            logger.debug("DEBUG: PERFORMANCE - Segment processing took %.1fms", (segment_processing_time - indexing_time) * 1000)
         except Exception as e:
-            import traceback
-            print(f"DEBUG: CRITICAL ERROR - Segment/component relink on load failed: {e}")
-            print(f"DEBUG: Full traceback:")
-            traceback.print_exc()
-            print(f"DEBUG: Attempting to continue with partial element matching...")
+            logger.exception("CRITICAL ERROR - Segment/component relink on load failed: %s", e)
+            logger.debug("DEBUG: Attempting to continue with partial element matching...")
 
             # Try to provide partial state information for debugging
             try:
-                print(f"DEBUG: Current state - Components: {len(self.components or [])}, Segments: {len(self.segments or [])}")
+                logger.debug("DEBUG: Current state - Components: %s, Segments: %s", len(self.components or []), len(self.segments or []))
                 if hasattr(self, 'components') and self.components:
                     comp_types = [c.get('component_type', 'unknown') if isinstance(c, dict) else str(type(c)) for c in self.components[:3]]
-                    print(f"DEBUG: Sample component types: {comp_types}")
+                    logger.debug("DEBUG: Sample component types: %s", comp_types)
             except Exception as debug_e:
-                print(f"DEBUG: Could not gather state information: {debug_e}")
+                logger.debug("DEBUG: Could not gather state information: %s", debug_e)
 
-        print("\n=== ELEMENT MATCHING DEBUG: Building Base Element Cache ===\n")
+        logger.debug("\n=== ELEMENT MATCHING DEBUG: Building Base Element Cache ===\n")
         try:
             # Build base components cache with zoom normalization
-            print(f"DEBUG: Processing {len(self.components)} components for base cache")
+            logger.debug("DEBUG: Processing %s components for base cache", len(self.components))
             for i, comp in enumerate(self.components):
                 if not isinstance(comp, dict):
-                    print(f"DEBUG: Base cache - Component {i} not dict, skipping")
+                    logger.debug("DEBUG: Base cache - Component %s not dict, skipping", i)
                     continue
 
                 z = comp.get('saved_zoom') or 1.0
@@ -1323,13 +1316,13 @@ class DrawingOverlay(QWidget):
 
                 comp_type = comp.get('component_type', 'unknown')
                 elem_id = comp.get('_element_id', 'none')
-                print(f"DEBUG: Base cache - Component {i} [{comp_type}] elem_id:{elem_id} zoom:{z} coords:({orig_x},{orig_y})->({bc['x']},{bc['y']})")
+                logger.debug("DEBUG: Base cache - Component %s [%s] elem_id:%s zoom:%s coords:(%s,%s)->(%s,%s)", i, comp_type, elem_id, z, orig_x, orig_y, bc['x'], bc['y'])
 
             # Build base segments cache with zoom normalization
-            print(f"DEBUG: Processing {len(self.segments)} segments for base cache")
+            logger.debug("DEBUG: Processing %s segments for base cache", len(self.segments))
             for i, seg in enumerate(self.segments):
                 if not isinstance(seg, dict):
-                    print(f"DEBUG: Base cache - Segment {i} not dict, skipping")
+                    logger.debug("DEBUG: Base cache - Segment %s not dict, skipping", i)
                     continue
 
                 z = seg.get('saved_zoom') or 1.0
@@ -1343,13 +1336,13 @@ class DrawingOverlay(QWidget):
 
                 elem_id = seg.get('_element_id', 'none')
                 new_coords = (bs['start_x'], bs['start_y'], bs['end_x'], bs['end_y'])
-                print(f"DEBUG: Base cache - Segment {i} elem_id:{elem_id} zoom:{z} coords:{orig_coords}->{new_coords}")
+                logger.debug("DEBUG: Base cache - Segment %s elem_id:%s zoom:%s coords:%s->%s", i, elem_id, z, orig_coords, new_coords)
 
             # Build base measurements cache with zoom normalization
-            print(f"DEBUG: Processing {len(self.measurements)} measurements for base cache")
+            logger.debug("DEBUG: Processing %s measurements for base cache", len(self.measurements))
             for i, meas in enumerate(self.measurements):
                 if not isinstance(meas, dict):
-                    print(f"DEBUG: Base cache - Measurement {i} not dict, skipping")
+                    logger.debug("DEBUG: Base cache - Measurement %s not dict, skipping", i)
                     continue
 
                 z = meas.get('saved_zoom') or 1.0
@@ -1363,34 +1356,28 @@ class DrawingOverlay(QWidget):
 
                 elem_id = meas.get('_element_id', 'none')
                 new_coords = (bm['start_x'], bm['start_y'], bm['end_x'], bm['end_y'])
-                print(f"DEBUG: Base cache - Measurement {i} elem_id:{elem_id} zoom:{z} coords:{orig_coords}->{new_coords}")
+                logger.debug("DEBUG: Base cache - Measurement %s elem_id:%s zoom:%s coords:%s->%s", i, elem_id, z, orig_coords, new_coords)
 
-            print(f"DEBUG: Base cache built - {len(self._base_components)} components, {len(self._base_segments)} segments, {len(self._base_measurements)} measurements")
+            logger.debug("DEBUG: Base cache built - %s components, %s segments, %s measurements", len(self._base_components), len(self._base_segments), len(self._base_measurements))
 
             base_cache_time = time.time()
-            print(f"DEBUG: PERFORMANCE - Base cache construction took {(base_cache_time - segment_processing_time)*1000:.1f}ms")
+            logger.debug("DEBUG: PERFORMANCE - Base cache construction took %.1fms", (base_cache_time - segment_processing_time) * 1000)
         except Exception as e:
-            import traceback
-            print(f"DEBUG: CRITICAL ERROR - Base cache construction failed: {e}")
-            print(f"DEBUG: Full traceback:")
-            traceback.print_exc()
+            logger.exception("CRITICAL ERROR - Base cache construction failed: %s", e)
 
         # Load noise source markers
         self.noise_source_markers = data.get('noise_source_markers', [])
 
         try:
-            print(f"\nDEBUG: Setting zoom factor to {self._current_zoom_factor}")
+            logger.debug("\nDEBUG: Setting zoom factor to %s", self._current_zoom_factor)
             self._base_dirty = False
             self.set_zoom_factor(self._current_zoom_factor)
             total_time = time.time()
-            print(f"DEBUG: PERFORMANCE - Total element matching time: {(total_time - start_time)*1000:.1f}ms")
-            print(f"DEBUG: Element matching and initialization completed successfully")
+            logger.debug("DEBUG: PERFORMANCE - Total element matching time: %.1fms", (total_time - start_time) * 1000)
+            logger.debug("DEBUG: Element matching and initialization completed successfully")
         except Exception as e:
-            import traceback
-            print(f"DEBUG: CRITICAL ERROR - Zoom factor setting failed: {e}")
-            print(f"DEBUG: Full traceback:")
-            traceback.print_exc()
-            print(f"DEBUG: Attempting to continue with default zoom...")
+            logger.exception("CRITICAL ERROR - Zoom factor setting failed: %s", e)
+            logger.debug("DEBUG: Attempting to continue with default zoom...")
 
         # State consistency validation
         self._validate_element_state_consistency()
@@ -1398,10 +1385,10 @@ class DrawingOverlay(QWidget):
         # Generate comprehensive debug report
         self.generate_element_matching_debug_report()
 
-        print("\n=== ELEMENT MATCHING DEBUG: Element Matching Process Complete ===\n")
+        logger.debug("\n=== ELEMENT MATCHING DEBUG: Element Matching Process Complete ===\n")
 
         # Relink any segment endpoints that lost their component references during reload
-        print("DEBUG: Starting post-load segment endpoint relinking...")
+        logger.debug("DEBUG: Starting post-load segment endpoint relinking...")
         try:
             self.relink_all_segment_endpoints(threshold_px=20)
         except Exception:
@@ -1432,7 +1419,7 @@ class DrawingOverlay(QWidget):
         try:
             # Skip clearing if temporarily disabled (e.g., during save operations)
             if self._clearing_disabled:
-                print("DEBUG: Clearing disabled, skipping clear_unsaved_elements")
+                logger.debug("DEBUG: Clearing disabled, skipping clear_unsaved_elements")
                 return
             
             # Preserve elements registered to any saved path; clear only transient ones
@@ -1441,23 +1428,23 @@ class DrawingOverlay(QWidget):
             keep_components = set()
             keep_segments = set()
             
-            print(f"DEBUG: clear_unsaved_elements - Current paths in mapping: {list(self.path_element_mapping.keys())}")
+            logger.debug("DEBUG: clear_unsaved_elements - Current paths in mapping: %s", list(self.path_element_mapping.keys()))
             
             for path_id, mapping in self.path_element_mapping.items():
                 path_components = mapping.get('components', []) or []
                 path_segments = mapping.get('segments', []) or []
                 
-                print(f"DEBUG: Path {path_id} has {len(path_components)} components and {len(path_segments)} segments")
+                logger.debug("DEBUG: Path %s has %s components and %s segments", path_id, len(path_components), len(path_segments))
                 
                 for c in path_components:
                     keep_components.add(id(c))
-                    print(f"DEBUG: Keeping component {id(c)} for path {path_id}")
+                    logger.debug("DEBUG: Keeping component %s for path %s", id(c), path_id)
                 for s in path_segments:
                     keep_segments.add(id(s))
-                    print(f"DEBUG: Keeping segment {id(s)} for path {path_id}")
+                    logger.debug("DEBUG: Keeping segment %s for path %s", id(s), path_id)
 
-            print(f"DEBUG: Before clearing - {len(self.components)} components, {len(self.segments)} segments")
-            print(f"DEBUG: Keeping {len(keep_components)} components, {len(keep_segments)} segments")
+            logger.debug("DEBUG: Before clearing - %s components, %s segments", len(self.components), len(self.segments))
+            logger.debug("DEBUG: Keeping %s components, %s segments", len(keep_components), len(keep_segments))
             
             # Filter out unsaved elements using registration matching
             original_components_count = len(self.components)
@@ -1498,8 +1485,8 @@ class DrawingOverlay(QWidget):
             keep_components = {id(c) for c in self.components}
             keep_segments = {id(s) for s in self.segments}
             
-            print(f"DEBUG: After clearing - {len(self.components)} components ({original_components_count - len(self.components)} removed)")
-            print(f"DEBUG: After clearing - {len(self.segments)} segments ({original_segments_count - len(self.segments)} removed)")
+            logger.debug("DEBUG: After clearing - %s components (%s removed)", len(self.components), original_components_count - len(self.components))
+            logger.debug("DEBUG: After clearing - %s segments (%s removed)", len(self.segments), original_segments_count - len(self.segments))
 
             # NOTE: Rectangles and polygons are intentionally NOT cleared here.
             # Rectangles represent room boundaries associated with Space objects (not HVAC paths).
@@ -1513,7 +1500,7 @@ class DrawingOverlay(QWidget):
             self.update_segment_tool_components()
             self.update()
         except Exception as e:
-            print(f"ERROR in clear_unsaved_elements: {e}")
+            logger.error("Error in clear_unsaved_elements: %s", e)
             # Fallback: keep state as-is to avoid losing data on error
             self.update()
 
@@ -2240,7 +2227,7 @@ class DrawingOverlay(QWidget):
                         seg['from_db_component_id'] = comp_db_id
                     seg['start_x'] = cx
                     seg['start_y'] = cy
-                    print(f"DEBUG: Updated segment start to component ({cx}, {cy})")
+                    logger.debug("DEBUG: Updated segment start to component (%s, %s)", cx, cy)
                     changed = True
                 
                 # Check if segment end is connected to this component
@@ -2270,7 +2257,7 @@ class DrawingOverlay(QWidget):
                         seg['to_db_component_id'] = comp_db_id
                     seg['end_x'] = cx
                     seg['end_y'] = cy
-                    print(f"DEBUG: Updated segment end to component ({cx}, {cy})")
+                    logger.debug("DEBUG: Updated segment end to component (%s, %s)", cx, cy)
                     changed = True
                 
                 try:
@@ -2280,9 +2267,9 @@ class DrawingOverlay(QWidget):
                     pass
                 if changed:
                     updated_count += 1
-            print(f"DEBUG: _update_segments_for_component_move updated {updated_count} segment(s) for component move")
+            logger.debug("DEBUG: _update_segments_for_component_move updated %s segment(s) for component move", updated_count)
         except Exception as e:
-            print(f"DEBUG: Error in _update_segments_for_component_move: {e}")
+            logger.warning("Error in _update_segments_for_component_move: %s", e)
 
     def _is_near_point(self, x1: int, y1: int, x2: int, y2: int, threshold: int) -> bool:
         dx, dy = int(x1) - int(x2), int(y1) - int(y2)
@@ -2317,7 +2304,7 @@ class DrawingOverlay(QWidget):
                     seg['from_component'] = comp
                     seg['start_x'] = int(comp.get('x', 0))
                     seg['start_y'] = int(comp.get('y', 0))
-                    print(f"DEBUG: Snapped segment start from ({old_x}, {old_y}) to component at ({seg['start_x']}, {seg['start_y']})")
+                    logger.debug("DEBUG: Snapped segment start from (%s, %s) to component at (%s, %s)", old_x, old_y, seg['start_x'], seg['start_y'])
             elif endpoint == 'end':
                 px, py = int(seg.get('end_x', 0)), int(seg.get('end_y', 0))
                 comp = self._find_nearest_component(px, py, threshold)
@@ -2326,9 +2313,9 @@ class DrawingOverlay(QWidget):
                     seg['to_component'] = comp
                     seg['end_x'] = int(comp.get('x', 0))
                     seg['end_y'] = int(comp.get('y', 0))
-                    print(f"DEBUG: Snapped segment end from ({old_x}, {old_y}) to component at ({seg['end_x']}, {seg['end_y']})")
+                    logger.debug("DEBUG: Snapped segment end from (%s, %s) to component at (%s, %s)", old_x, old_y, seg['end_x'], seg['end_y'])
         except Exception as e:
-            print(f"DEBUG: Error in _snap_segment_endpoint_to_component: {e}")
+            logger.warning("Error in _snap_segment_endpoint_to_component: %s", e)
 
     def _recompute_segment_length(self, seg: dict) -> None:
         from math import sqrt
@@ -2376,7 +2363,7 @@ class DrawingOverlay(QWidget):
                         }
                     break
         except Exception as e:
-            print(f"DEBUG: Failed to update component base coordinates: {e}")
+            logger.warning("Failed to update component base coordinates: %s", e)
 
     def _update_segment_base_coordinates(self, segment: dict) -> None:
         """Update base coordinates for a specific segment to maintain zoom consistency.
@@ -2415,7 +2402,7 @@ class DrawingOverlay(QWidget):
                         self._base_segments[i]['_element_id'] = elem_id
                     break
         except Exception as e:
-            print(f"DEBUG: Failed to update segment base coordinates: {e}")
+            logger.warning("Failed to update segment base coordinates: %s", e)
 
     def _components_match(self, comp1: dict, comp2: dict) -> bool:
         """Check if two components represent the same element.
@@ -2427,26 +2414,26 @@ class DrawingOverlay(QWidget):
         elem_id1 = comp1.get('_element_id', 'none')
         elem_id2 = comp2.get('_element_id', 'none')
 
-        print(f"    DEBUG: _components_match - Comparing {type1}[{elem_id1}] vs {type2}[{elem_id2}]")
+        logger.debug("    DEBUG: _components_match - Comparing %s[%s] vs %s[%s]", type1, elem_id1, type2, elem_id2)
 
         # Strategy 1: Component type check
         if type1 != type2:
-            print(f"      -> MATCH FAILED: Different component types ({type1} != {type2})")
+            logger.debug("      -> MATCH FAILED: Different component types (%s != %s)", type1, type2)
             return False
-        print(f"      -> Component types match: {type1}")
+        logger.debug("      -> Component types match: %s", type1)
 
         # Strategy 2: DB component ID matching
         db_id1 = comp1.get('db_component_id') or comp1.get('hvac_component_id')
         db_id2 = comp2.get('db_component_id') or comp2.get('hvac_component_id')
-        print(f"      -> DB IDs: {db_id1} vs {db_id2}")
+        logger.debug("      -> DB IDs: %s vs %s", db_id1, db_id2)
 
         if db_id1 and db_id2 and db_id1 == db_id2:
-            print(f"      -> MATCH SUCCESS: DB ID match ({db_id1})")
+            logger.debug("      -> MATCH SUCCESS: DB ID match (%s)", db_id1)
             return True
         elif db_id1 and db_id2:
-            print(f"      -> DB ID mismatch, continuing to coordinate check")
+            logger.debug("      -> DB ID mismatch, continuing to coordinate check")
         else:
-            print(f"      -> Missing DB IDs, using coordinate matching")
+            logger.debug("      -> Missing DB IDs, using coordinate matching")
 
         # Strategy 3: Coordinate matching with normalization
         z1 = comp1.get('saved_zoom') or 1.0
@@ -2458,28 +2445,28 @@ class DrawingOverlay(QWidget):
         base_x2 = x2 / z2
         base_y2 = y2 / z2
 
-        print(f"      -> Coordinate normalization:")
-        print(f"         comp1: ({x1}, {y1}) / {z1} = ({base_x1:.1f}, {base_y1:.1f})")
-        print(f"         comp2: ({x2}, {y2}) / {z2} = ({base_x2:.1f}, {base_y2:.1f})")
+        logger.debug("      -> Coordinate normalization:")
+        logger.debug("         comp1: (%s, %s) / %s = (%.1f, %.1f)", x1, y1, z1, base_x1, base_y1)
+        logger.debug("         comp2: (%s, %s) / %s = (%.1f, %.1f)", x2, y2, z2, base_x2, base_y2)
 
         dx = abs(base_x1 - base_x2)
         dy = abs(base_y1 - base_y2)
-        print(f"      -> Distance: dx={dx:.1f}, dy={dy:.1f} (threshold=5.0)")
+        logger.debug("      -> Distance: dx=%.1f, dy=%.1f (threshold=5.0)", dx, dy)
 
         coord_match = dx < 5 and dy < 5
         if coord_match:
-            print(f"      -> MATCH SUCCESS: Coordinate match within tolerance")
+            logger.debug("      -> MATCH SUCCESS: Coordinate match within tolerance")
         else:
-            print(f"      -> MATCH FAILED: Coordinates too far apart")
+            logger.debug("      -> MATCH FAILED: Coordinates too far apart")
 
         return coord_match
 
     def _validate_element_state_consistency(self):
         """Validate the consistency of element state after matching operations."""
-        print("\n=== ELEMENT STATE CONSISTENCY VALIDATION ===")
+        logger.debug("\n=== ELEMENT STATE CONSISTENCY VALIDATION ===")
 
         # Check component consistency
-        print(f"DEBUG: Validating {len(self.components)} components...")
+        logger.debug("DEBUG: Validating %s components...", len(self.components))
         component_issues = []
 
         for i, comp in enumerate(self.components):
@@ -2504,7 +2491,7 @@ class DrawingOverlay(QWidget):
                 component_issues.append(f"Component {i}: Invalid coordinate types")
 
         # Check segment consistency
-        print(f"DEBUG: Validating {len(self.segments)} segments...")
+        logger.debug("DEBUG: Validating %s segments...", len(self.segments))
         segment_issues = []
 
         for i, seg in enumerate(self.segments):
@@ -2528,7 +2515,7 @@ class DrawingOverlay(QWidget):
                 segment_issues.append(f"Segment {i}: to_component not in overlay components list")
 
         # Check base cache consistency
-        print(f"DEBUG: Validating base cache consistency...")
+        logger.debug("DEBUG: Validating base cache consistency...")
         cache_issues = []
 
         if len(self._base_components) != len(self.components):
@@ -2537,7 +2524,7 @@ class DrawingOverlay(QWidget):
             cache_issues.append(f"Base segments cache size mismatch: {len(self._base_segments)} vs {len(self.segments)}")
 
         # Check path mapping consistency
-        print(f"DEBUG: Validating path element mappings...")
+        logger.debug("DEBUG: Validating path element mappings...")
         mapping_issues = []
 
         for path_id, mapping in self.path_element_mapping.items():
@@ -2556,42 +2543,42 @@ class DrawingOverlay(QWidget):
         total_issues = len(component_issues) + len(segment_issues) + len(cache_issues) + len(mapping_issues)
 
         if total_issues == 0:
-            print("DEBUG: STATE VALIDATION PASSED - All elements consistent")
+            logger.debug("DEBUG: STATE VALIDATION PASSED - All elements consistent")
         else:
-            print(f"\n!!! STATE VALIDATION FAILED - {total_issues} issues found !!!")
+            logger.debug("\n!!! STATE VALIDATION FAILED - %s issues found !!!", total_issues)
 
             if component_issues:
-                print("\nComponent Issues:")
+                logger.debug("\nComponent Issues:")
                 for issue in component_issues[:5]:  # Limit output
-                    print(f"  - {issue}")
+                    logger.debug("  - %s", issue)
                 if len(component_issues) > 5:
-                    print(f"  ... and {len(component_issues) - 5} more")
+                    logger.debug("  ... and %s more", len(component_issues) - 5)
 
             if segment_issues:
-                print("\nSegment Issues:")
+                logger.debug("\nSegment Issues:")
                 for issue in segment_issues[:5]:
-                    print(f"  - {issue}")
+                    logger.debug("  - %s", issue)
                 if len(segment_issues) > 5:
-                    print(f"  ... and {len(segment_issues) - 5} more")
+                    logger.debug("  ... and %s more", len(segment_issues) - 5)
 
             if cache_issues:
-                print("\nCache Issues:")
+                logger.debug("\nCache Issues:")
                 for issue in cache_issues:
-                    print(f"  - {issue}")
+                    logger.debug("  - %s", issue)
 
             if mapping_issues:
-                print("\nMapping Issues:")
+                logger.debug("\nMapping Issues:")
                 for issue in mapping_issues:
-                    print(f"  - {issue}")
+                    logger.debug("  - %s", issue)
 
-        print("=== STATE CONSISTENCY VALIDATION COMPLETE ===\n")
+        logger.debug("=== STATE CONSISTENCY VALIDATION COMPLETE ===\n")
 
     def _analyze_error_isolation_issues(self):
         """Analyze potential error isolation issues in element matching strategies."""
-        print("\n=== ERROR ISOLATION ANALYSIS ===")
+        logger.debug("\n=== ERROR ISOLATION ANALYSIS ===")
 
         # Analyze component matching strategy failures
-        print("\nAnalyzing Component Matching Strategy Isolation:")
+        logger.debug("\nAnalyzing Component Matching Strategy Isolation:")
 
         strategy_failures = {
             'db_id_matches': 0,
@@ -2618,12 +2605,12 @@ class DrawingOverlay(QWidget):
                 if has_coords and not has_db_id and not has_elem_id:
                     coord_only_components += 1
 
-        print(f"  Components with DB IDs: {db_id_components}/{len(self.components)}")
-        print(f"  Components with Element IDs: {elem_id_components}/{len(self.components)}")
-        print(f"  Components with coordinates only: {coord_only_components}/{len(self.components)}")
+        logger.debug("  Components with DB IDs: %s/%s", db_id_components, len(self.components))
+        logger.debug("  Components with Element IDs: %s/%s", elem_id_components, len(self.components))
+        logger.debug("  Components with coordinates only: %s/%s", coord_only_components, len(self.components))
 
         # Analyze segment matching strategies
-        print("\nAnalyzing Segment Matching Strategy Isolation:")
+        logger.debug("\nAnalyzing Segment Matching Strategy Isolation:")
 
         db_id_segments = 0
         elem_id_segments = 0
@@ -2646,13 +2633,13 @@ class DrawingOverlay(QWidget):
                 if has_endpoints:
                     linked_segments += 1
 
-        print(f"  Segments with DB IDs: {db_id_segments}/{len(self.segments)}")
-        print(f"  Segments with Element IDs: {elem_id_segments}/{len(self.segments)}")
-        print(f"  Segments with coordinates only: {coord_only_segments}/{len(self.segments)}")
-        print(f"  Segments with endpoint links: {linked_segments}/{len(self.segments)}")
+        logger.debug("  Segments with DB IDs: %s/%s", db_id_segments, len(self.segments))
+        logger.debug("  Segments with Element IDs: %s/%s", elem_id_segments, len(self.segments))
+        logger.debug("  Segments with coordinates only: %s/%s", coord_only_segments, len(self.segments))
+        logger.debug("  Segments with endpoint links: %s/%s", linked_segments, len(self.segments))
 
         # Identify potential error cascade scenarios
-        print("\nPotential Error Cascade Scenarios:")
+        logger.debug("\nPotential Error Cascade Scenarios:")
 
         error_scenarios = []
 
@@ -2685,34 +2672,34 @@ class DrawingOverlay(QWidget):
             error_scenarios.append(f"Risk: {extreme_coords} components have extreme coordinates or zoom values")
 
         if error_scenarios:
-            print("\n!!! POTENTIAL ERROR ISOLATION ISSUES FOUND !!!")
+            logger.debug("\n!!! POTENTIAL ERROR ISOLATION ISSUES FOUND !!!")
             for i, scenario in enumerate(error_scenarios, 1):
-                print(f"  {i}. {scenario}")
+                logger.debug("  %s. %s", i, scenario)
         else:
-            print("\n✓ No major error isolation issues detected")
+            logger.debug("\n✓ No major error isolation issues detected")
 
-        print("\n=== ERROR ISOLATION ANALYSIS COMPLETE ===\n")
+        logger.debug("\n=== ERROR ISOLATION ANALYSIS COMPLETE ===\n")
 
     def generate_element_matching_debug_report(self):
         """Generate a comprehensive debug report for element matching."""
-        print("\n" + "="*80)
-        print("COMPREHENSIVE ELEMENT MATCHING DEBUG REPORT")
-        print("="*80)
+        logger.debug("%s", '\n' + '=' * 80)
+        logger.debug("COMPREHENSIVE ELEMENT MATCHING DEBUG REPORT")
+        logger.debug("%s", '=' * 80)
 
-        print(f"\nOVERVIEW:")
-        print(f"  Components: {len(self.components)}")
-        print(f"  Segments: {len(self.segments)}")
-        print(f"  Measurements: {len(self.measurements)}")
-        print(f"  Path Mappings: {len(self.path_element_mapping)}")
-        print(f"  Current Zoom: {self._current_zoom_factor}")
+        logger.debug("\nOVERVIEW:")
+        logger.debug("  Components: %s", len(self.components))
+        logger.debug("  Segments: %s", len(self.segments))
+        logger.debug("  Measurements: %s", len(self.measurements))
+        logger.debug("  Path Mappings: %s", len(self.path_element_mapping))
+        logger.debug("  Current Zoom: %s", self._current_zoom_factor)
 
         # Run all validation and analysis
         self._validate_element_state_consistency()
         self._analyze_error_isolation_issues()
 
-        print("\n" + "="*80)
-        print("END OF ELEMENT MATCHING DEBUG REPORT")
-        print("="*80 + "\n")
+        logger.debug("%s", '\n' + '=' * 80)
+        logger.debug("END OF ELEMENT MATCHING DEBUG REPORT")
+        logger.debug("%s", '=' * 80 + '\n')
 
     def _segments_match(self, seg1: dict, seg2: dict) -> bool:
         """Check if two segments represent the same element.
@@ -2875,20 +2862,20 @@ class DrawingOverlay(QWidget):
             return a_page == b_page
         
 
-        print(f"\n=== PATH ELEMENT REGISTRATION DEBUG: Path {path_id} ===\n")
-        print(f"DEBUG: Registering {len(components or [])} components and {len(segments or [])} segments")
+        logger.debug("\n=== PATH ELEMENT REGISTRATION DEBUG: Path %s ===\n", path_id)
+        logger.debug("DEBUG: Registering %s components and %s segments", len(components or []), len(segments or []))
 
         if path_id not in self.path_element_mapping:
             self.path_element_mapping[path_id] = {'components': [], 'segments': []}
-            print(f"DEBUG: Created new path mapping for {path_id}")
+            logger.debug("DEBUG: Created new path mapping for %s", path_id)
         else:
-            print(f"DEBUG: Using existing path mapping for {path_id}")
+            logger.debug("DEBUG: Using existing path mapping for %s", path_id)
 
         # Store references to the actual overlay element objects
         registered_components = []
         registered_segments = []
 
-        print(f"\n--- Registering Components ---")
+        logger.debug("\n--- Registering Components ---")
         # Register components by finding matching objects in our overlay
         for comp_idx, comp in enumerate(components or []):
             comp_type = comp.get('component_type', 'unknown')
@@ -2896,22 +2883,22 @@ class DrawingOverlay(QWidget):
             comp_elem_id = comp.get('_element_id')
             comp_db_id = comp.get('db_component_id') or comp.get('hvac_component_id')
 
-            print(f"\nDEBUG: Component {comp_idx} - {comp_type} at {comp_pos}")
-            print(f"  Element ID: {comp_elem_id}")
-            print(f"  DB ID: {comp_db_id}")
+            logger.debug("\nDEBUG: Component %s - %s at %s", comp_idx, comp_type, comp_pos)
+            logger.debug("  Element ID: %s", comp_elem_id)
+            logger.debug("  DB ID: %s", comp_db_id)
 
             # Strategy 1: Direct reference check
             if comp in self.components:
                 registered_components.append(comp)
-                print(f"  -> STRATEGY 1 SUCCESS: Direct reference match")
+                logger.debug("  -> STRATEGY 1 SUCCESS: Direct reference match")
                 continue
             else:
-                print(f"  -> STRATEGY 1 FAILED: Not in direct references")
+                logger.debug("  -> STRATEGY 1 FAILED: Not in direct references")
 
             # Strategy 2: Element ID matching
             found = False
             if comp_elem_id:
-                print(f"  -> STRATEGY 2: Searching by element ID '{comp_elem_id}'")
+                logger.debug("  -> STRATEGY 2: Searching by element ID '%s'", comp_elem_id)
                 for overlay_idx, overlay_comp in enumerate(self.components):
                     if not _same_page(overlay_comp, comp):
                         continue
@@ -2920,16 +2907,16 @@ class DrawingOverlay(QWidget):
                         found = True
                         overlay_type = overlay_comp.get('component_type', 'unknown')
                         overlay_pos = f"({overlay_comp.get('x', 0)}, {overlay_comp.get('y', 0)})"
-                        print(f"    -> STRATEGY 2 SUCCESS: Found overlay component {overlay_idx} [{overlay_type}] at {overlay_pos}")
+                        logger.debug("    -> STRATEGY 2 SUCCESS: Found overlay component %s [%s] at %s", overlay_idx, overlay_type, overlay_pos)
                         break
                 if not found:
-                    print(f"    -> STRATEGY 2 FAILED: No element ID match found")
+                    logger.debug("    -> STRATEGY 2 FAILED: No element ID match found")
             else:
-                print(f"  -> STRATEGY 2 SKIPPED: No element ID available")
+                logger.debug("  -> STRATEGY 2 SKIPPED: No element ID available")
 
             # Strategy 3: Coordinate/type matching
             if not found:
-                print(f"  -> STRATEGY 3: Coordinate/type matching")
+                logger.debug("  -> STRATEGY 3: Coordinate/type matching")
                 match_attempts = 0
                 for overlay_idx, overlay_comp in enumerate(self.components):
                     if not _same_page(overlay_comp, comp):
@@ -2940,44 +2927,44 @@ class DrawingOverlay(QWidget):
                         found = True
                         overlay_type = overlay_comp.get('component_type', 'unknown')
                         overlay_pos = f"({overlay_comp.get('x', 0)}, {overlay_comp.get('y', 0)})"
-                        print(f"    -> STRATEGY 3 SUCCESS: Coordinate match after {match_attempts} attempts -> overlay {overlay_idx} [{overlay_type}] at {overlay_pos}")
+                        logger.debug("    -> STRATEGY 3 SUCCESS: Coordinate match after %s attempts -> overlay %s [%s] at %s", match_attempts, overlay_idx, overlay_type, overlay_pos)
                         break
                 if not found:
-                    print(f"    -> STRATEGY 3 FAILED: No coordinate match after {match_attempts} attempts")
+                    logger.debug("    -> STRATEGY 3 FAILED: No coordinate match after %s attempts", match_attempts)
 
             if not found:
-                print(f"  -> ALL STRATEGIES FAILED: Could not find overlay match for {comp_type} at {comp_pos}")
-                print(f"     Available overlay components: {len(self.components)} total")
+                logger.debug("  -> ALL STRATEGIES FAILED: Could not find overlay match for %s at %s", comp_type, comp_pos)
+                logger.debug("     Available overlay components: %s total", len(self.components))
                 if len(self.components) <= 5:
                     for i, oc in enumerate(self.components):
                         oc_type = oc.get('component_type', 'unknown') if isinstance(oc, dict) else str(type(oc))
                         oc_pos = f"({oc.get('x', 0)}, {oc.get('y', 0)})" if isinstance(oc, dict) else "N/A"
                         oc_elem_id = oc.get('_element_id', 'none') if isinstance(oc, dict) else "N/A"
-                        print(f"       [{i}] {oc_type} at {oc_pos} elem_id:{oc_elem_id}")
+                        logger.debug("       [%s] %s at %s elem_id:%s", i, oc_type, oc_pos, oc_elem_id)
 
-        print(f"\n--- Registering Segments ---")
+        logger.debug("\n--- Registering Segments ---")
         # Register segments by finding matching objects in our overlay
         for seg_idx, seg in enumerate(segments or []):
             seg_coords = f"{seg.get('start_x', 0)},{seg.get('start_y', 0)} -> {seg.get('end_x', 0)},{seg.get('end_y', 0)}"
             seg_elem_id = seg.get('_element_id')
             seg_db_id = seg.get('db_segment_id') or seg.get('hvac_segment_id')
 
-            print(f"\nDEBUG: Segment {seg_idx} - [{seg_coords}]")
-            print(f"  Element ID: {seg_elem_id}")
-            print(f"  DB ID: {seg_db_id}")
+            logger.debug("\nDEBUG: Segment %s - [%s]", seg_idx, seg_coords)
+            logger.debug("  Element ID: %s", seg_elem_id)
+            logger.debug("  DB ID: %s", seg_db_id)
 
             # Strategy 1: Direct reference check
             if seg in self.segments:
                 registered_segments.append(seg)
-                print(f"  -> STRATEGY 1 SUCCESS: Direct reference match")
+                logger.debug("  -> STRATEGY 1 SUCCESS: Direct reference match")
                 continue
             else:
-                print(f"  -> STRATEGY 1 FAILED: Not in direct references")
+                logger.debug("  -> STRATEGY 1 FAILED: Not in direct references")
 
             # Strategy 2: Element ID matching
             found = False
             if seg_elem_id:
-                print(f"  -> STRATEGY 2: Searching by element ID '{seg_elem_id}'")
+                logger.debug("  -> STRATEGY 2: Searching by element ID '%s'", seg_elem_id)
                 for overlay_idx, overlay_seg in enumerate(self.segments):
                     if not _same_page(overlay_seg, seg):
                         continue
@@ -2985,16 +2972,16 @@ class DrawingOverlay(QWidget):
                         registered_segments.append(overlay_seg)
                         found = True
                         overlay_coords = f"{overlay_seg.get('start_x', 0)},{overlay_seg.get('start_y', 0)} -> {overlay_seg.get('end_x', 0)},{overlay_seg.get('end_y', 0)}"
-                        print(f"    -> STRATEGY 2 SUCCESS: Found overlay segment {overlay_idx} [{overlay_coords}]")
+                        logger.debug("    -> STRATEGY 2 SUCCESS: Found overlay segment %s [%s]", overlay_idx, overlay_coords)
                         break
                 if not found:
-                    print(f"    -> STRATEGY 2 FAILED: No element ID match found")
+                    logger.debug("    -> STRATEGY 2 FAILED: No element ID match found")
             else:
-                print(f"  -> STRATEGY 2 SKIPPED: No element ID available")
+                logger.debug("  -> STRATEGY 2 SKIPPED: No element ID available")
 
             # Strategy 3: Coordinate matching
             if not found:
-                print(f"  -> STRATEGY 3: Coordinate matching")
+                logger.debug("  -> STRATEGY 3: Coordinate matching")
                 match_attempts = 0
                 for overlay_idx, overlay_seg in enumerate(self.segments):
                     if not _same_page(overlay_seg, seg):
@@ -3004,31 +2991,31 @@ class DrawingOverlay(QWidget):
                         registered_segments.append(overlay_seg)
                         found = True
                         overlay_coords = f"{overlay_seg.get('start_x', 0)},{overlay_seg.get('start_y', 0)} -> {overlay_seg.get('end_x', 0)},{overlay_seg.get('end_y', 0)}"
-                        print(f"    -> STRATEGY 3 SUCCESS: Coordinate match after {match_attempts} attempts -> overlay {overlay_idx} [{overlay_coords}]")
+                        logger.debug("    -> STRATEGY 3 SUCCESS: Coordinate match after %s attempts -> overlay %s [%s]", match_attempts, overlay_idx, overlay_coords)
                         break
                 if not found:
-                    print(f"    -> STRATEGY 3 FAILED: No coordinate match after {match_attempts} attempts")
+                    logger.debug("    -> STRATEGY 3 FAILED: No coordinate match after %s attempts", match_attempts)
 
             if not found:
-                print(f"  -> ALL STRATEGIES FAILED: Could not find overlay match for segment [{seg_coords}]")
-                print(f"     Available overlay segments: {len(self.segments)} total")
+                logger.debug("  -> ALL STRATEGIES FAILED: Could not find overlay match for segment [%s]", seg_coords)
+                logger.debug("     Available overlay segments: %s total", len(self.segments))
                 if len(self.segments) <= 5:
                     for i, os in enumerate(self.segments):
                         if isinstance(os, dict):
                             os_coords = f"{os.get('start_x', 0)},{os.get('start_y', 0)} -> {os.get('end_x', 0)},{os.get('end_y', 0)}"
                             os_elem_id = os.get('_element_id', 'none')
-                            print(f"       [{i}] {os_coords} elem_id:{os_elem_id}")
+                            logger.debug("       [%s] %s elem_id:%s", i, os_coords, os_elem_id)
                         else:
-                            print(f"       [{i}] {type(os)} (not dict)")
+                            logger.debug("       [%s] %s (not dict)", i, type(os))
 
         # Store the registered elements
         self.path_element_mapping[path_id]['components'] = registered_components
         self.path_element_mapping[path_id]['segments'] = registered_segments
 
-        print(f"\n--- Registration Summary ---")
-        print(f"DEBUG: Path {path_id} registration complete:")
-        print(f"  Components: {len(components or [])} requested -> {len(registered_components)} registered")
-        print(f"  Segments: {len(segments or [])} requested -> {len(registered_segments)} registered")
+        logger.debug("\n--- Registration Summary ---")
+        logger.debug("DEBUG: Path %s registration complete:", path_id)
+        logger.debug("  Components: %s requested -> %s registered", len(components or []), len(registered_components))
+        logger.debug("  Segments: %s requested -> %s registered", len(segments or []), len(registered_segments))
 
         # Detailed element ID logging
         if registered_components:
@@ -3037,7 +3024,7 @@ class DrawingOverlay(QWidget):
                 elem_id = c.get('_element_id', f'obj_{id(c)}')
                 comp_type = c.get('component_type', 'unknown')
                 comp_details.append(f"{comp_type}[{elem_id}]")
-            print(f"  Registered component details: {', '.join(comp_details)}")
+            logger.debug("  Registered component details: %s", ', '.join(comp_details))
 
         if registered_segments:
             seg_details = []
@@ -3045,33 +3032,33 @@ class DrawingOverlay(QWidget):
                 elem_id = s.get('_element_id', f'obj_{id(s)}')
                 coords = f"{s.get('start_x', 0)},{s.get('start_y', 0)}->{s.get('end_x', 0)},{s.get('end_y', 0)}"
                 seg_details.append(f"[{coords}][{elem_id}]")
-            print(f"  Registered segment details: {', '.join(seg_details)}")
+            logger.debug("  Registered segment details: %s", ', '.join(seg_details))
 
         # Check for registration failures
         comp_failures = len(components or []) - len(registered_components)
         seg_failures = len(segments or []) - len(registered_segments)
         if comp_failures > 0 or seg_failures > 0:
-            print(f"\n!!! REGISTRATION FAILURES DETECTED !!!")
-            print(f"  Component failures: {comp_failures}")
-            print(f"  Segment failures: {seg_failures}")
-            print(f"  This may cause elements to be incorrectly cleared later!")
+            logger.warning(
+                "Path %s registration failures: %s component(s), %s segment(s); "
+                "these elements may be cleared incorrectly later",
+                path_id, comp_failures, seg_failures)
 
         # Add performance timing for registration
         registration_end_time = time.time()
-        print(f"DEBUG: PERFORMANCE - Path {path_id} registration took {(registration_end_time - registration_start_time)*1000:.1f}ms")
+        logger.debug("DEBUG: PERFORMANCE - Path %s registration took %.1fms", path_id, (registration_end_time - registration_start_time) * 1000)
 
-        print(f"\n=== PATH ELEMENT REGISTRATION DEBUG: Complete ===\n")
+        logger.debug("\n=== PATH ELEMENT REGISTRATION DEBUG: Complete ===\n")
         self.update()
     
     def disable_clearing_temporarily(self):
         """Disable clearing of unsaved elements temporarily (e.g., during save operations)"""
         self._clearing_disabled = True
-        print("DEBUG: Clearing disabled")
+        logger.debug("DEBUG: Clearing disabled")
     
     def enable_clearing(self):
         """Re-enable clearing of unsaved elements"""
         self._clearing_disabled = False
-        print("DEBUG: Clearing re-enabled")
+        logger.debug("DEBUG: Clearing re-enabled")
 
     def set_visible_paths(self, visible_path_ids):
         self.visible_paths = {pid: True for pid in visible_path_ids}

@@ -5,6 +5,7 @@ This panel displays the path flow diagram with interactive cards that link
 to the drawing overlay for visual correlation between physical path and calculations.
 """
 
+import logging
 import json
 from typing import Optional, Dict, List, Any
 from PySide6.QtWidgets import (
@@ -23,6 +24,8 @@ from sqlalchemy.orm import selectinload
 from .path_element_card import PathElementCard, PathArrow, PathResultsSummary
 from .path_sequence_widget import PathSequenceWidget
 from .nc_results_table import NCResultsTableWidget
+
+logger = logging.getLogger(__name__)
 
 
 class PathAnalysisPanel(QWidget):
@@ -434,7 +437,7 @@ class PathAnalysisPanel(QWidget):
             
             session.close()
         except Exception as e:
-            print(f"DEBUG: Error loading paths: {e}")
+            logger.warning("Error loading paths: %s", e)
         
         self.path_selector.blockSignals(False)
     
@@ -510,9 +513,7 @@ class PathAnalysisPanel(QWidget):
             self.path_changed.emit(path_id)
             
         except Exception as e:
-            print(f"DEBUG: Error loading path: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception("Error loading path: %s", e)
             self._show_placeholder(f"Error loading path: {e}")
     
     def _calculate_path(self, path: HVACPath):
@@ -550,9 +551,7 @@ class PathAnalysisPanel(QWidget):
             self._rebuild_diagram()
             
         except Exception as e:
-            print(f"DEBUG: Error calculating path: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception("Error calculating path: %s", e)
             self.calculation_results = {
                 'calculation_valid': False,
                 'error': str(e)
@@ -1170,7 +1169,7 @@ class PathAnalysisPanel(QWidget):
 
             session.close()
         except Exception as e:
-            print(f"DEBUG: Error populating silencer table: {e}")
+            logger.warning("Error populating silencer table: %s", e)
             self._silencer_products = []
             self.silencer_table.setRowCount(0)
     
@@ -1408,7 +1407,7 @@ class PathAnalysisPanel(QWidget):
             self._load_path(self.current_path_id)
 
         except Exception as e:
-            print(f"DEBUG: Error auto-saving sequence: {e}")
+            logger.warning("Error auto-saving sequence: %s", e)
     
     def _save_element_order(self):
         """Save the modified element order to the database"""
@@ -1460,9 +1459,7 @@ class PathAnalysisPanel(QWidget):
             QMessageBox.information(self, "Success", "Element order saved successfully.")
             
         except Exception as e:
-            print(f"DEBUG: Error saving element order: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception("Error saving element order: %s", e)
             QMessageBox.critical(self, "Error", f"Failed to save element order:\n{str(e)}")
     
     def _export_analysis(self):
@@ -1544,7 +1541,7 @@ class PathAnalysisPanel(QWidget):
             return silencer_data
 
         except Exception as e:
-            print(f"DEBUG: Error building silencer data: {e}")
+            logger.warning("Error building silencer data: %s", e)
             return None
 
     def _update_nc_results_table(self):

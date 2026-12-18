@@ -24,6 +24,7 @@ Author: HVAC Acoustics Calculator
 Date: 2024
 """
 
+import logging
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -33,6 +34,8 @@ import warnings
 import os
 from enum import Enum
 from utils.platform_utils import env_flag
+
+logger = logging.getLogger(__name__)
 
 # Set up plotting style
 plt.style.use('seaborn-v0_8')
@@ -323,19 +326,19 @@ class JunctionElbowNoiseCalculator:
         # Debug output controlled by environment variable
         debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         if debug_export_enabled:
-            print("================================================")
-            print("INSIDE THE JUNCTION ELBOW GENERATED NOISE CALCULATIONS")
-            print("================================================")
-            print(f"DEBUG_JUNCTION: Called with parameters:")
-            print(f"DEBUG_JUNCTION:   branch_flow_rate: {branch_flow_rate}")
-            print(f"DEBUG_JUNCTION:   branch_cross_sectional_area: {branch_cross_sectional_area}")
-            print(f"DEBUG_JUNCTION:   main_flow_rate: {main_flow_rate}")
-            print(f"DEBUG_JUNCTION:   main_cross_sectional_area: {main_cross_sectional_area}")
-            print(f"DEBUG_JUNCTION:   junction_type: {junction_type}")
-            print(f"DEBUG_JUNCTION:   branch_duct_shape: {branch_duct_shape}")
-            print(f"DEBUG_JUNCTION:   main_duct_shape: {main_duct_shape}")
-            print(f"DEBUG_JUNCTION:   radius: {radius}")
-            print(f"DEBUG_JUNCTION:   turbulence_present: {turbulence_present}")
+            logger.debug("================================================")
+            logger.debug("INSIDE THE JUNCTION ELBOW GENERATED NOISE CALCULATIONS")
+            logger.debug("================================================")
+            logger.debug("DEBUG_JUNCTION: Called with parameters:")
+            logger.debug("DEBUG_JUNCTION:   branch_flow_rate: %s", branch_flow_rate)
+            logger.debug("DEBUG_JUNCTION:   branch_cross_sectional_area: %s", branch_cross_sectional_area)
+            logger.debug("DEBUG_JUNCTION:   main_flow_rate: %s", main_flow_rate)
+            logger.debug("DEBUG_JUNCTION:   main_cross_sectional_area: %s", main_cross_sectional_area)
+            logger.debug("DEBUG_JUNCTION:   junction_type: %s", junction_type)
+            logger.debug("DEBUG_JUNCTION:   branch_duct_shape: %s", branch_duct_shape)
+            logger.debug("DEBUG_JUNCTION:   main_duct_shape: %s", main_duct_shape)
+            logger.debug("DEBUG_JUNCTION:   radius: %s", radius)
+            logger.debug("DEBUG_JUNCTION:   turbulence_present: %s", turbulence_present)
         # Calculate equivalent diameters
         branch_equiv_diameter = self.calculate_equivalent_diameter(
             branch_cross_sectional_area, branch_duct_shape, branch_diameter)
@@ -389,9 +392,9 @@ class JunctionElbowNoiseCalculator:
             branch_spectrum[f"{frequency}Hz"] = float(total_branch_sound_power)
             main_spectrum[f"{frequency}Hz"] = float(main_sound_power)
         if debug_export_enabled:
-            print("RETURNING FROM THE JUNCTION ELBOW GENERATED NOISE CALCULATIONS")
-            print(f"BRANCH SPECTRUM: {branch_spectrum}")
-            print(f"MAIN SPECTRUM: {main_spectrum}")
+            logger.debug("RETURNING FROM THE JUNCTION ELBOW GENERATED NOISE CALCULATIONS")
+            logger.debug("BRANCH SPECTRUM: %s", branch_spectrum)
+            logger.debug("MAIN SPECTRUM: %s", main_spectrum)
         return {
             "branch_duct": branch_spectrum,
             "main_duct": main_spectrum,
@@ -580,23 +583,23 @@ Note: Calculations based on ASHRAE 1991 Algorithms for HVAC Acoustics
             True if inputs are valid, False otherwise
         """
         if branch_flow_rate <= 0:
-            print("Error: Branch flow rate must be positive")
+            logger.warning("Invalid junction input: branch flow rate must be positive")
             return False
         
         if branch_cross_sectional_area <= 0:
-            print("Error: Branch cross-sectional area must be positive")
+            logger.warning("Invalid junction input: branch cross-sectional area must be positive")
             return False
         
         if main_flow_rate <= 0:
-            print("Error: Main flow rate must be positive")
+            logger.warning("Invalid junction input: main flow rate must be positive")
             return False
         
         if main_cross_sectional_area <= 0:
-            print("Error: Main cross-sectional area must be positive")
+            logger.warning("Invalid junction input: main cross-sectional area must be positive")
             return False
         
         if radius < 0:
-            print("Error: Radius cannot be negative")
+            logger.warning("Invalid junction input: radius cannot be negative")
             return False
         
         return True

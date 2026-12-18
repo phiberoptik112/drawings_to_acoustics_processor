@@ -6,6 +6,8 @@ This module provides a consistent logging setup that:
 2. Provides module-specific loggers
 3. Supports both console and file output
 4. Integrates with existing debug_logger for HVAC calculations
+5. Turns on DEBUG output for the calculation, drawing and UI modules when
+   HVAC_DEBUG_EXPORT is on (see sync_debug_logging)
 
 Usage:
     from utils.logging_config import get_logger
@@ -20,6 +22,8 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from .platform_utils import env_flag
+
 
 # Application name for log files
 APP_NAME = "AcousticAnalysis"
@@ -31,6 +35,15 @@ DEFAULT_LOG_LEVEL = "INFO"
 ENV_LOG_LEVEL = "ACOUSTIC_LOG_LEVEL"
 ENV_LOG_FILE = "ACOUSTIC_LOG_FILE"
 ENV_DEBUG = "DEBUG"
+ENV_HVAC_DEBUG = "HVAC_DEBUG_EXPORT"
+
+# Parent loggers whose modules log their trace output at DEBUG. Modules are
+# imported both as `calculations.x` (app, most tests) and `src.calculations.x`
+# (some dialogs), so both spellings are listed.
+DEBUG_FLAG_LOGGERS = (
+    "calculations", "drawing", "ui",
+    "src.calculations", "src.drawing", "src.ui",
+)
 
 
 def _get_log_level() -> int:
@@ -83,9 +96,11 @@ def configure_logging():
     # Clear any existing handlers
     root_logger.handlers.clear()
 
-    # Console handler - always enabled
+    # Console handler - always enabled. It passes every record it gets: the
+    # loggers' levels decide what is shown, so sync_debug_logging can open up
+    # DEBUG for some modules without lowering the root level.
     console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(log_level)
+    console_handler.setLevel(logging.NOTSET)
     console_format = logging.Formatter(
         "%(levelname)s [%(name)s]: %(message)s"
     )
@@ -108,6 +123,25 @@ def configure_logging():
     logging.getLogger("PIL").setLevel(logging.WARNING)
     logging.getLogger("matplotlib").setLevel(logging.WARNING)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
+
+    sync_debug_logging()
+
+
+def sync_debug_logging() -> bool:
+    """Match the app's DEBUG output to the HVAC_DEBUG_EXPORT flag.
+
+    With the flag on, the calculation, drawing and UI loggers log at DEBUG;
+    with it off they go back to the root level (INFO by default), so a normal
+    run stays quiet. Call this again after changing the flag at runtime.
+
+    Returns:
+        True if debug output is now on
+    """
+    enabled = env_flag(ENV_HVAC_DEBUG)
+    level = logging.DEBUG if enabled else logging.NOTSET
+    for name in DEBUG_FLAG_LOGGERS:
+        logging.getLogger(name).setLevel(level)
+    return enabled
 
 
 def get_logger(name: str) -> logging.Logger:

@@ -12,6 +12,8 @@ from PySide6.QtGui import QFont
 import json
 import os
 
+from utils.logging_config import sync_debug_logging
+
 
 class HVACDebugDialog(QDialog):
     """Dedicated dialog for HVAC system debugging"""
@@ -177,6 +179,7 @@ class HVACDebugDialog(QDialog):
             try:
                 # Force debug export to generate fresh data (JSON + CSV)
                 os.environ['HVAC_DEBUG_EXPORT'] = '1'
+                sync_debug_logging()
                 # Running the calculation ensures _debug_export_path_result is invoked
                 calculator.calculate_path_noise(self.path_id, debug=True)
             except Exception:
@@ -185,6 +188,7 @@ class HVACDebugDialog(QDialog):
                 # Clean up environment
                 if 'HVAC_DEBUG_EXPORT' in os.environ:
                     del os.environ['HVAC_DEBUG_EXPORT']
+                sync_debug_logging()
             
             self.populate_debug_displays()
             

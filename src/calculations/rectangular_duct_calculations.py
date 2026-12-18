@@ -11,6 +11,7 @@ Author: HVAC Acoustics Calculator
 Date: 2024
 """
 
+import logging
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -19,6 +20,8 @@ from typing import Tuple, Dict, List, Optional
 import warnings
 from .acoustic_utilities import AcousticConstants
 from utils.platform_utils import env_flag
+
+logger = logging.getLogger(__name__)
 
 # Set up plotting style
 plt.style.use('seaborn-v0_8')
@@ -162,10 +165,10 @@ class RectangularDuctCalculator:
         debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_export_enabled:
-            print(f"DEBUG_RECT_DUCT: get_unlined_attenuation called with:")
-            print(f"DEBUG_RECT_DUCT:   width: {width} inches")
-            print(f"DEBUG_RECT_DUCT:   height: {height} inches")
-            print(f"DEBUG_RECT_DUCT:   length: {length} feet")
+            logger.debug("DEBUG_RECT_DUCT: get_unlined_attenuation called with:")
+            logger.debug("DEBUG_RECT_DUCT:   width: %s inches", width)
+            logger.debug("DEBUG_RECT_DUCT:   height: %s inches", height)
+            logger.debug("DEBUG_RECT_DUCT:   length: %s feet", length)
         # Normalize dimensions (smaller dimension first)
         dim1, dim2 = min(width, height), max(width, height)
         duct_size = (dim1, dim2)
@@ -191,12 +194,12 @@ class RectangularDuctCalculator:
         result = self._interpolate_unlined_attenuation(width, height, length)
         
         if debug_export_enabled:
-            print(f"DEBUG_RECT_DUCT: get_unlined_attenuation returning:")
-            print(f"DEBUG_RECT_DUCT:   result keys: {list(result.keys()) if result else 'None'}")
+            logger.debug("DEBUG_RECT_DUCT: get_unlined_attenuation returning:")
+            logger.debug("DEBUG_RECT_DUCT:   result keys: %s", list(result.keys()) if result else 'None')
             if result:
                 for key, value in result.items():
                     if isinstance(value, (int, float)):
-                        print(f"DEBUG_RECT_DUCT:   {key}: {value}")
+                        logger.debug("DEBUG_RECT_DUCT:   %s: %s", key, value)
         
         return result
     
@@ -339,10 +342,10 @@ class RectangularDuctCalculator:
         debug_export_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_export_enabled:
-            print(f"DEBUG_RECT_2INCH: get_2inch_lining_attenuation called with:")
-            print(f"DEBUG_RECT_2INCH:   width: {width} inches")
-            print(f"DEBUG_RECT_2INCH:   height: {height} inches")
-            print(f"DEBUG_RECT_2INCH:   length: {length} feet")
+            logger.debug("DEBUG_RECT_2INCH: get_2inch_lining_attenuation called with:")
+            logger.debug("DEBUG_RECT_2INCH:   width: %s inches", width)
+            logger.debug("DEBUG_RECT_2INCH:   height: %s inches", height)
+            logger.debug("DEBUG_RECT_2INCH:   length: %s feet", length)
         
         # Normalize dimensions
         dim1, dim2 = min(width, height), max(width, height)
@@ -369,16 +372,16 @@ class RectangularDuctCalculator:
                 result[str(freq)] = total_attenuation[i]
             
             if debug_export_enabled:
-                print(f"DEBUG_RECT_2INCH: Calculated 2-inch lining attenuation:")
-                print(f"DEBUG_RECT_2INCH:   Duct size: {dim1} x {dim2} in")
-                print(f"DEBUG_RECT_2INCH:   Method: {result['method']}")
-                print(f"DEBUG_RECT_2INCH:   Frequency bands: {self.frequency_bands}")
-                print(f"DEBUG_RECT_2INCH:   Attenuation per ft: {attenuation_per_ft}")
-                print(f"DEBUG_RECT_2INCH:   Total attenuation: {total_attenuation}")
-                print(f"DEBUG_RECT_2INCH:   Result keys with numeric values:")
+                logger.debug("DEBUG_RECT_2INCH: Calculated 2-inch lining attenuation:")
+                logger.debug("DEBUG_RECT_2INCH:   Duct size: %s x %s in", dim1, dim2)
+                logger.debug("DEBUG_RECT_2INCH:   Method: %s", result['method'])
+                logger.debug("DEBUG_RECT_2INCH:   Frequency bands: %s", self.frequency_bands)
+                logger.debug("DEBUG_RECT_2INCH:   Attenuation per ft: %s", attenuation_per_ft)
+                logger.debug("DEBUG_RECT_2INCH:   Total attenuation: %s", total_attenuation)
+                logger.debug("DEBUG_RECT_2INCH:   Result keys with numeric values:")
                 for key in ['63', '125', '250', '500', '1000', '2000', '4000', '8000']:
                     if key in result:
-                        print(f"DEBUG_RECT_2INCH:     {key} Hz: {result[key]:.2f} dB")
+                        logger.debug("DEBUG_RECT_2INCH:     %s Hz: %.2f dB", key, result[key])
             
             return result
         
@@ -418,14 +421,14 @@ class RectangularDuctCalculator:
             result[str(freq)] = total_attenuation[i]
         
         if debug_export_enabled:
-            print(f"DEBUG_RECT_2INCH: Interpolated 2-inch lining attenuation:")
-            print(f"DEBUG_RECT_2INCH:   Requested: {width} x {height} in")
-            print(f"DEBUG_RECT_2INCH:   Closest ref: {closest_size[0]} x {closest_size[1]} in")
-            print(f"DEBUG_RECT_2INCH:   Total attenuation: {total_attenuation}")
-            print(f"DEBUG_RECT_2INCH:   Result keys with numeric values:")
+            logger.debug("DEBUG_RECT_2INCH: Interpolated 2-inch lining attenuation:")
+            logger.debug("DEBUG_RECT_2INCH:   Requested: %s x %s in", width, height)
+            logger.debug("DEBUG_RECT_2INCH:   Closest ref: %s x %s in", closest_size[0], closest_size[1])
+            logger.debug("DEBUG_RECT_2INCH:   Total attenuation: %s", total_attenuation)
+            logger.debug("DEBUG_RECT_2INCH:   Result keys with numeric values:")
             for key in ['63', '125', '250', '500', '1000', '2000', '4000', '8000']:
                 if key in result:
-                    print(f"DEBUG_RECT_2INCH:     {key} Hz: {result[key]:.2f} dB")
+                    logger.debug("DEBUG_RECT_2INCH:     %s Hz: %.2f dB", key, result[key])
         
         return result
     

@@ -3,6 +3,7 @@ Path Data Builder - Refactored components for building HVAC path data
 Breaks down large methods into focused, testable components
 """
 
+import logging
 from typing import Dict, List, Optional, Any
 import json
 from sqlalchemy.orm import Session
@@ -11,6 +12,8 @@ from models.hvac import HVACPath, HVACSegment, HVACComponent, SilencerProduct
 from models.mechanical import MechanicalUnit
 from .hvac_constants import NUM_OCTAVE_BANDS
 from .mechanical_spectrum_select import mechanical_unit_spectrum_for_path
+
+logger = logging.getLogger(__name__)
 
 
 def inject_silencer_elements(segment_data_list: List[Dict], hvac_path: HVACPath, session: Session) -> List[Dict]:
@@ -113,43 +116,43 @@ class SourceComponentBuilder:
         """Build source component data from HVACComponent"""
         
         # Enhanced debugging for source component
-        print("--------------------------------")
-        print("DEBUG_SOURCE: Building source component data from HVACComponent")
-        print("--------------------------------")
-        print(f"DEBUG_SOURCE: Source component object:")
-        print(f"DEBUG_SOURCE:   Type: {type(source_comp)}")
-        print(f"DEBUG_SOURCE:   ID: {getattr(source_comp, 'id', 'None')}")
-        print(f"DEBUG_SOURCE:   Name: {getattr(source_comp, 'name', 'None')}")
-        print(f"DEBUG_SOURCE:   Component type: {getattr(source_comp, 'component_type', 'None')}")
-        print(f"DEBUG_SOURCE:   Noise level: {getattr(source_comp, 'noise_level', 'None')}")
-        print(f"DEBUG_SOURCE:   CFM attribute: {getattr(source_comp, 'cfm', 'None')}")
-        print(f"DEBUG_SOURCE:   Has CFM attr: {hasattr(source_comp, 'cfm')}")
-        print(f"DEBUG_SOURCE:   All attributes: {[attr for attr in dir(source_comp) if not attr.startswith('_')]}")
+        logger.debug("--------------------------------")
+        logger.debug("DEBUG_SOURCE: Building source component data from HVACComponent")
+        logger.debug("--------------------------------")
+        logger.debug("DEBUG_SOURCE: Source component object:")
+        logger.debug("DEBUG_SOURCE:   Type: %s", type(source_comp))
+        logger.debug("DEBUG_SOURCE:   ID: %s", getattr(source_comp, 'id', 'None'))
+        logger.debug("DEBUG_SOURCE:   Name: %s", getattr(source_comp, 'name', 'None'))
+        logger.debug("DEBUG_SOURCE:   Component type: %s", getattr(source_comp, 'component_type', 'None'))
+        logger.debug("DEBUG_SOURCE:   Noise level: %s", getattr(source_comp, 'noise_level', 'None'))
+        logger.debug("DEBUG_SOURCE:   CFM attribute: %s", getattr(source_comp, 'cfm', 'None'))
+        logger.debug("DEBUG_SOURCE:   Has CFM attr: %s", hasattr(source_comp, 'cfm'))
+        logger.debug("DEBUG_SOURCE:   All attributes: %s", [attr for attr in dir(source_comp) if not attr.startswith('_')])
         
         # Try to refresh the object from database
         try:
             session.refresh(source_comp)
-            print(f"DEBUG_SOURCE: After refresh - CFM: {getattr(source_comp, 'cfm', 'None')}")
+            logger.debug("DEBUG_SOURCE: After refresh - CFM: %s", getattr(source_comp, 'cfm', 'None'))
         except Exception as e:
-            print(f"DEBUG_SOURCE: Could not refresh object: {e}")
+            logger.debug("DEBUG_SOURCE: Could not refresh object: %s", e)
         
         # Try direct database query
         try:
             from models.hvac import HVACComponent
             db_comp = session.query(HVACComponent).filter(HVACComponent.id == source_comp.id).first()
             if db_comp:
-                print(f"DEBUG_SOURCE: Direct DB query - CFM: {db_comp.cfm}")
+                logger.debug("DEBUG_SOURCE: Direct DB query - CFM: %s", db_comp.cfm)
             else:
-                print(f"DEBUG_SOURCE: Direct DB query - Component not found")
+                logger.debug("DEBUG_SOURCE: Direct DB query - Component not found")
         except Exception as e:
-            print(f"DEBUG_SOURCE: Direct DB query failed: {e}")
+            logger.debug("DEBUG_SOURCE: Direct DB query failed: %s", e)
         
         # Try multiple approaches to get CFM value
         cfm_value = None
         
         # Approach 1: Direct attribute access
         cfm_value = getattr(source_comp, 'cfm', None)
-        print(f"DEBUG_SOURCE: Approach 1 (direct attr) - CFM: {cfm_value}")
+        logger.debug("DEBUG_SOURCE: Approach 1 (direct attr) - CFM: %s", cfm_value)
         
         # Approach 2: Try direct database query if not found
         if cfm_value is None:
@@ -158,17 +161,17 @@ class SourceComponentBuilder:
                 db_comp = session.query(HVACComponent).filter(HVACComponent.id == source_comp.id).first()
                 if db_comp:
                     cfm_value = db_comp.cfm
-                    print(f"DEBUG_SOURCE: Approach 2 (direct DB query) - CFM: {cfm_value}")
+                    logger.debug("DEBUG_SOURCE: Approach 2 (direct DB query) - CFM: %s", cfm_value)
             except Exception as e:
-                print(f"DEBUG_SOURCE: Approach 2 failed: {e}")
+                logger.debug("DEBUG_SOURCE: Approach 2 failed: %s", e)
         
         # Approach 3: Try accessing via __dict__ if still not found
         if cfm_value is None:
             try:
                 cfm_value = source_comp.__dict__.get('cfm')
-                print(f"DEBUG_SOURCE: Approach 3 (__dict__) - CFM: {cfm_value}")
+                logger.debug("DEBUG_SOURCE: Approach 3 (__dict__) - CFM: %s", cfm_value)
             except Exception as e:
-                print(f"DEBUG_SOURCE: Approach 3 failed: {e}")
+                logger.debug("DEBUG_SOURCE: Approach 3 failed: %s", e)
         
         source_data = {
             'component_type': source_comp.component_type,
@@ -178,7 +181,7 @@ class SourceComponentBuilder:
         
         # Debug CFM assignment
         cfm_value = source_data.get('flow_rate')
-        print(f"DEBUG_SOURCE: Final source_data: {source_data}")
+        logger.debug("DEBUG_SOURCE: Final source_data: %s", source_data)
         if cfm_value:
             self.debug_logger.info('PathBuilder', 
                 f"Source component CFM assigned: {cfm_value} CFM", 
@@ -241,27 +244,27 @@ class SourceComponentBuilder:
         comp = first_segment.from_component
         
         # Enhanced debugging for fallback source component
-        print("--------------------------------")
-        print("DEBUG_FALLBACK: Building fallback source component data from HVACComponent")
-        print("--------------------------------")
-        print(f"DEBUG_FALLBACK: Fallback source component object:")
-        print(f"DEBUG_FALLBACK:   Type: {type(comp)}")
-        print(f"DEBUG_FALLBACK:   ID: {getattr(comp, 'id', 'None')}")
-        print(f"DEBUG_FALLBACK:   Name: {getattr(comp, 'name', 'None')}")
-        print(f"DEBUG_FALLBACK:   Component type: {getattr(comp, 'component_type', 'None')}")
-        print(f"DEBUG_FALLBACK:   Noise level: {getattr(comp, 'noise_level', 'None')}")
-        print(f"DEBUG_FALLBACK:   CFM attribute: {getattr(comp, 'cfm', 'None')}")
-        print(f"DEBUG_FALLBACK:   Has CFM attr: {hasattr(comp, 'cfm')}")
-        print(f"DEBUG_FALLBACK:   All attributes: {[attr for attr in dir(comp) if not attr.startswith('_')]}")
+        logger.debug("--------------------------------")
+        logger.debug("DEBUG_FALLBACK: Building fallback source component data from HVACComponent")
+        logger.debug("--------------------------------")
+        logger.debug("DEBUG_FALLBACK: Fallback source component object:")
+        logger.debug("DEBUG_FALLBACK:   Type: %s", type(comp))
+        logger.debug("DEBUG_FALLBACK:   ID: %s", getattr(comp, 'id', 'None'))
+        logger.debug("DEBUG_FALLBACK:   Name: %s", getattr(comp, 'name', 'None'))
+        logger.debug("DEBUG_FALLBACK:   Component type: %s", getattr(comp, 'component_type', 'None'))
+        logger.debug("DEBUG_FALLBACK:   Noise level: %s", getattr(comp, 'noise_level', 'None'))
+        logger.debug("DEBUG_FALLBACK:   CFM attribute: %s", getattr(comp, 'cfm', 'None'))
+        logger.debug("DEBUG_FALLBACK:   Has CFM attr: %s", hasattr(comp, 'cfm'))
+        logger.debug("DEBUG_FALLBACK:   All attributes: %s", [attr for attr in dir(comp) if not attr.startswith('_')])
         
         # Try to refresh the object from database
         try:
             # Get session from the segment's relationship
             session = comp._sa_instance_state.session
             session.refresh(comp)
-            print(f"DEBUG_FALLBACK: After refresh - CFM: {getattr(comp, 'cfm', 'None')}")
+            logger.debug("DEBUG_FALLBACK: After refresh - CFM: %s", getattr(comp, 'cfm', 'None'))
         except Exception as e:
-            print(f"DEBUG_FALLBACK: Could not refresh object: {e}")
+            logger.debug("DEBUG_FALLBACK: Could not refresh object: %s", e)
         
         # Try direct database query
         try:
@@ -269,11 +272,11 @@ class SourceComponentBuilder:
             session = comp._sa_instance_state.session
             db_comp = session.query(HVACComponent).filter(HVACComponent.id == comp.id).first()
             if db_comp:
-                print(f"DEBUG_FALLBACK: Direct DB query - CFM: {db_comp.cfm}")
+                logger.debug("DEBUG_FALLBACK: Direct DB query - CFM: %s", db_comp.cfm)
             else:
-                print(f"DEBUG_FALLBACK: Direct DB query - Component not found")
+                logger.debug("DEBUG_FALLBACK: Direct DB query - Component not found")
         except Exception as e:
-            print(f"DEBUG_FALLBACK: Direct DB query failed: {e}")
+            logger.debug("DEBUG_FALLBACK: Direct DB query failed: %s", e)
         
         self.debug_logger.debug('PathBuilder', 
             "Using from_component as fallback source", {
@@ -288,7 +291,7 @@ class SourceComponentBuilder:
         
         # Approach 1: Direct attribute access
         cfm_value = getattr(comp, 'cfm', None)
-        print(f"DEBUG_FALLBACK: Approach 1 (direct attr) - CFM: {cfm_value}")
+        logger.debug("DEBUG_FALLBACK: Approach 1 (direct attr) - CFM: %s", cfm_value)
         
         # Approach 2: Try direct database query if not found
         if cfm_value is None:
@@ -298,17 +301,17 @@ class SourceComponentBuilder:
                 db_comp = session.query(HVACComponent).filter(HVACComponent.id == comp.id).first()
                 if db_comp:
                     cfm_value = db_comp.cfm
-                    print(f"DEBUG_FALLBACK: Approach 2 (direct DB query) - CFM: {cfm_value}")
+                    logger.debug("DEBUG_FALLBACK: Approach 2 (direct DB query) - CFM: %s", cfm_value)
             except Exception as e:
-                print(f"DEBUG_FALLBACK: Approach 2 failed: {e}")
+                logger.debug("DEBUG_FALLBACK: Approach 2 failed: %s", e)
         
         # Approach 3: Try accessing via __dict__ if still not found
         if cfm_value is None:
             try:
                 cfm_value = comp.__dict__.get('cfm')
-                print(f"DEBUG_FALLBACK: Approach 3 (__dict__) - CFM: {cfm_value}")
+                logger.debug("DEBUG_FALLBACK: Approach 3 (__dict__) - CFM: %s", cfm_value)
             except Exception as e:
-                print(f"DEBUG_FALLBACK: Approach 3 failed: {e}")
+                logger.debug("DEBUG_FALLBACK: Approach 3 failed: %s", e)
         
         source_data = {
             'component_type': comp.component_type,
@@ -318,7 +321,7 @@ class SourceComponentBuilder:
         
         # Debug CFM assignment for fallback
         cfm_value = source_data.get('flow_rate')
-        print(f"DEBUG_FALLBACK: Final fallback source_data: {source_data}")
+        logger.debug("DEBUG_FALLBACK: Final fallback source_data: %s", source_data)
         if cfm_value:
             self.debug_logger.info('PathBuilder', 
                 f"Fallback source component CFM assigned: {cfm_value} CFM", 
@@ -397,23 +400,23 @@ class SegmentProcessor:
     def process_segments(self, segments: List[HVACSegment]) -> List[Dict]:
         """Process all segments and return segment data list"""
         segment_data_list = []
-        print("--------------------------------")
-        print("DEBUG_PATH_BUILDER: Processing segments")
-        print("--------------------------------")
+        logger.debug("--------------------------------")
+        logger.debug("DEBUG_PATH_BUILDER: Processing segments")
+        logger.debug("--------------------------------")
         for segment in segments:
             try:
-                print("--------------------------------")
-                print("DEBUG_PATH_BUILDER: Building segment data")
-                print("--------------------------------")
+                logger.debug("--------------------------------")
+                logger.debug("DEBUG_PATH_BUILDER: Building segment data")
+                logger.debug("--------------------------------")
                 segment_data = self.build_segment_data(segment)
-                print(f"DEBUG_PATH_BUILDER: Segment data: {segment_data}")
+                logger.debug("DEBUG_PATH_BUILDER: Segment data: %s", segment_data)
                 segment_data_list.append(segment_data)
 
                 # FITTING-BASED ELEMENT INSERTION DISABLED
                 # Note: Fittings are now considered optional/informational and do not affect NC calculations
                 # Use standalone component-based elbows and junctions for acoustic modeling instead
-                print(f"DEBUG_PATH_BUILDER: Fitting type: {segment_data.get('fitting_type')} (fittings DISABLED for NC calc)")
-                print(f"DEBUG_PATH_BUILDER: ⚠️  Use standalone component-based elbows/junctions for acoustic effects")
+                logger.debug("DEBUG_PATH_BUILDER: Fitting type: %s (fittings DISABLED for NC calc)", segment_data.get('fitting_type'))
+                logger.debug("DEBUG_PATH_BUILDER: ⚠️  Use standalone component-based elbows/junctions for acoustic effects")
             except Exception as e:
                 self.debug_logger.error('PathBuilder', 
                     f"Failed to process segment {getattr(segment, 'id', 'unknown')}", 
@@ -454,14 +457,14 @@ class PathDataBuilder:
             'segments': [],
             'terminal_component': {}
         }
-        print("--------------------------------")
-        print("DEBUG_PATH_BUILDER: Building path data")
-        print("--------------------------------")
+        logger.debug("--------------------------------")
+        logger.debug("DEBUG_PATH_BUILDER: Building path data")
+        logger.debug("--------------------------------")
         
         # Step 1: Build source component data
-        print("going into _build_source_component")
+        logger.debug("going into _build_source_component")
         source_data = self._build_source_component(hvac_path, segments, session)
-        print(f"DEBUG_PATH_BUILDER: Source data: {source_data}")
+        logger.debug("DEBUG_PATH_BUILDER: Source data: %s", source_data)
         if not source_data:
             self.debug_logger.error('PathBuilder', 
                 "Failed to build source component data")
@@ -478,12 +481,12 @@ class PathDataBuilder:
         segment_data_list = inject_silencer_elements(segment_data_list, hvac_path, session)
         # Pipeline visibility for segment ordering and types
         try:
-            print("NOISE_PIPELINE: Emitted path elements (order):")
+            logger.debug("NOISE_PIPELINE: Emitted path elements (order):")
             for idx, seg in enumerate(segment_data_list):
                 et = (seg.get('element_type') or 'duct') if isinstance(seg, dict) else 'duct'
                 ft = (seg.get('fitting_type') or '-') if isinstance(seg, dict) else '-'
                 fr = (seg.get('flow_rate') or 0.0) if isinstance(seg, dict) else 0.0
-                print(f"  [{idx}] type={et}, fitting={ft}, flow_rate={fr}")
+                logger.debug("  [%s] type=%s, fitting=%s, flow_rate=%s", idx, et, ft, fr)
         except Exception:
             pass
         path_data['segments'] = segment_data_list
@@ -510,10 +513,10 @@ class PathDataBuilder:
     def _build_source_component(self, hvac_path: HVACPath, segments: List[HVACSegment], 
                                session: Session) -> Optional[Dict]:
         """Build source component data with fallback strategies"""
-        print(f"DEBUG_SOURCE_BUILD: Building source component for path {getattr(hvac_path, 'id', 'unknown')}")
-        print("--------------------------------")
-        print("DEBUG_SOURCE_BUILD: Building source component")
-        print("--------------------------------")
+        logger.debug("DEBUG_SOURCE_BUILD: Building source component for path %s", getattr(hvac_path, 'id', 'unknown'))
+        logger.debug("--------------------------------")
+        logger.debug("DEBUG_SOURCE_BUILD: Building source component")
+        logger.debug("--------------------------------")
         # Keep a candidate source to use as last resort if equipment strategies fail
         src_candidate: Optional[Dict[str, Any]] = None
         # Strategy 0: the library mechanical unit the user picked as the source
@@ -524,9 +527,9 @@ class PathDataBuilder:
                 return self.source_builder.build_source_from_mechanical_unit(unit, hvac_path)
 
         # Strategy 1: Use explicit primary_source
-        print("going into hvac_path to retrieve primary_source")
+        logger.debug("going into hvac_path to retrieve primary_source")
         source_comp = getattr(hvac_path, 'primary_source', None)
-        print(f"DEBUG_SOURCE_BUILD: Strategy 1 - primary_source: {source_comp}")
+        logger.debug("DEBUG_SOURCE_BUILD: Strategy 1 - primary_source: %s", source_comp)
         if source_comp:
             # Validate component type as equipment-like; otherwise prefer MU/segment strategies
             comp_type = (getattr(source_comp, 'component_type', None) or '').lower()
@@ -534,7 +537,7 @@ class PathDataBuilder:
                 'fan', 'ahu', 'equipment', 'unit', 'rtu', 'vav', 'fcu', 'silencer', 'mechanical_unit'
             }
             is_equipment_like = comp_type in allowed_equipment_types
-            print(f"DEBUG_SOURCE_BUILD: Using Strategy 1 - primary_source")
+            logger.debug("DEBUG_SOURCE_BUILD: Using Strategy 1 - primary_source")
             src = self.source_builder.build_source_from_component(source_comp, hvac_path, session)
             bands = (src or {}).get('octave_band_levels')
             if bands and isinstance(bands, list) and len(bands) == NUM_OCTAVE_BANDS:
@@ -566,10 +569,10 @@ class PathDataBuilder:
                             src['octave_band_levels'] = octave_bands
                             if origin:
                                 src['spectrum_origin'] = origin
-                            print("DEBUG_SOURCE_BUILD: Enriched primary_source from first segment MU bands")
+                            logger.debug("DEBUG_SOURCE_BUILD: Enriched primary_source from first segment MU bands")
                             return src
             except Exception as _e:
-                print(f"DEBUG_SOURCE_BUILD: MU enrichment from first segment failed: {_e}")
+                logger.warning("MU enrichment from first segment failed: %s", _e)
             # For equipment-like components, accept as source; otherwise keep as candidate and try Strategy 2/3
             if is_equipment_like:
                 return src
@@ -578,10 +581,10 @@ class PathDataBuilder:
         
         
         # Strategy 3: Use first segment's from_component
-        print(f"DEBUG_SOURCE_BUILD: Strategy 3 - first segment from_component")
-        print(f"DEBUG_SOURCE_BUILD: Number of segments: {len(segments) if segments else 0}")
+        logger.debug("DEBUG_SOURCE_BUILD: Strategy 3 - first segment from_component")
+        logger.debug("DEBUG_SOURCE_BUILD: Number of segments: %s", len(segments) if segments else 0)
         if segments:
-            print(f"DEBUG_SOURCE_BUILD: First segment from_component: {getattr(segments[0], 'from_component', None)}")
+            logger.debug("DEBUG_SOURCE_BUILD: First segment from_component: %s", getattr(segments[0], 'from_component', None))
             # Try to map first segment's from_component to a Mechanical Unit first
             try:
                 from_comp = getattr(segments[0], 'from_component', None)
@@ -590,7 +593,7 @@ class PathDataBuilder:
                 else:
                     unit = None
                 if unit:
-                    print("DEBUG_SOURCE_BUILD: Strategy 3 - found Mechanical Unit for first segment from_component")
+                    logger.debug("DEBUG_SOURCE_BUILD: Strategy 3 - found Mechanical Unit for first segment from_component")
                     mo = getattr(from_comp, 'mechanical_noise_origin', None) or 'auto'
                     return self.source_builder.build_source_from_mechanical_unit(unit, hvac_path, mo)
             except Exception as _e:
@@ -603,10 +606,10 @@ class PathDataBuilder:
             # Fallback to using the component directly
             fallback_source = self.source_builder.build_fallback_source(segments[0])
             if fallback_source:
-                print(f"DEBUG_SOURCE_BUILD: Using Strategy 3 - fallback source")
+                logger.debug("DEBUG_SOURCE_BUILD: Using Strategy 3 - fallback source")
                 return fallback_source
         
-        print(f"DEBUG_SOURCE_BUILD: No valid source component found")
+        logger.debug("DEBUG_SOURCE_BUILD: No valid source component found")
         self.debug_logger.error('PathBuilder', 
             "No valid source component found")
         # As a last resort, return the Strategy 1 candidate if available

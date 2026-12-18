@@ -2,6 +2,7 @@
 HVAC Component Dialog - Add and edit HVAC components with noise properties
 """
 
+import logging
 from typing import Union, Optional
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QLabel, QLineEdit, QTextEdit, QComboBox, QWidget,
@@ -16,6 +17,8 @@ from models.mechanical import MechanicalUnit
 from models.hvac import HVACComponent, HVACPath, HVACSegment, SilencerProduct
 from data.components import STANDARD_COMPONENTS
 from calculations.hvac_constants import get_default_cfm_for_component, is_valid_cfm_value
+
+logger = logging.getLogger(__name__)
 
 
 class HVACComponentDialog(QDialog):
@@ -500,13 +503,12 @@ class HVACComponentDialog(QDialog):
                 # Non-fatal; user can still explicitly select or update
                 pass
         chooser.finished.connect(on_close_result)
-        print("DEBUG[HVACComponentDialog]: Opening Mechanical Unit chooser (project_id=",
-              self.project_id, ") with count=", len(units))
+        logger.debug("DEBUG[HVACComponentDialog]: Opening Mechanical Unit chooser (project_id= %s ) with count= %s", self.project_id, len(units))
         chooser.exec()
 
     def _apply_mechanical_unit(self, unit: MechanicalUnit) -> None:
         try:
-            print(f"DEBUG[HVACComponentDialog]: Applying Mechanical Unit id={getattr(unit,'id',None)} name='{getattr(unit,'name',None)}' unit_type='{getattr(unit,'unit_type',None)}'")
+            logger.debug("DEBUG[HVACComponentDialog]: Applying Mechanical Unit id=%s name='%s' unit_type='%s'", getattr(unit, 'id', None), getattr(unit, 'name', None), getattr(unit, 'unit_type', None))
         except Exception:
             pass
         # Set name
@@ -549,7 +551,7 @@ class HVACComponentDialog(QDialog):
             self.inlet_label.setText(f"Inlet:    {fmt(inlet)}")
             self.radiated_label.setText(f"Radiated: {fmt(radiated)}")
             self.outlet_label.setText(f"Outlet:   {fmt(outlet)}")
-            print("DEBUG[HVACComponentDialog]: Parsed bands inlet=", inlet, "radiated=", radiated, "outlet=", outlet)
+            logger.debug("DEBUG[HVACComponentDialog]: Parsed bands inlet= %s radiated= %s outlet= %s", inlet, radiated, outlet)
             # Remember selection for persistence on save
             try:
                 self._selected_mech_unit_id = int(getattr(unit, 'id', 0) or 0) or None
@@ -850,8 +852,7 @@ class HVACComponentDialog(QDialog):
 
         self.silencer_details_label.setText(details)
 
-        print(f"DEBUG[HVACComponentDialog]: Selected silencer product id={product.id} "
-              f"({product.manufacturer} {product.model_number})")
+        logger.debug("DEBUG[HVACComponentDialog]: Selected silencer product id=%s (%s %s)", product.id, product.manufacturer, product.model_number)
 
     def load_component_data(self):
         """Load existing component data for editing"""
@@ -863,12 +864,12 @@ class HVACComponentDialog(QDialog):
             session = get_session()
             fresh_component = session.query(HVACComponent).filter(HVACComponent.id == self.component.id).first()
             if fresh_component:
-                print(f"DEBUG_COMPONENT_REFRESH: Refreshed component from database")
-                print(f"DEBUG_COMPONENT_REFRESH:   Fresh CFM value: {fresh_component.cfm}")
+                logger.debug("DEBUG_COMPONENT_REFRESH: Refreshed component from database")
+                logger.debug("DEBUG_COMPONENT_REFRESH:   Fresh CFM value: %s", fresh_component.cfm)
                 self.component = fresh_component
             session.close()
         except Exception as e:
-            print(f"DEBUG_COMPONENT_REFRESH: Failed to refresh component: {e}")
+            logger.warning("Failed to refresh component: %s", e)
             
         self.name_edit.setText(self.component.name)
         
@@ -900,20 +901,20 @@ class HVACComponentDialog(QDialog):
             self.noise_spin.setEnabled(True)
             
         # Set CFM value
-        print(f"DEBUG_COMPONENT_LOAD: Loading component {self.component.id} ({self.component.name})")
-        print(f"DEBUG_COMPONENT_LOAD:   Has CFM attr: {hasattr(self.component, 'cfm')}")
-        print(f"DEBUG_COMPONENT_LOAD:   CFM value: {getattr(self.component, 'cfm', 'None')}")
-        print(f"DEBUG_COMPONENT_LOAD:   CFM type: {type(getattr(self.component, 'cfm', None))}")
+        logger.debug("DEBUG_COMPONENT_LOAD: Loading component %s (%s)", self.component.id, self.component.name)
+        logger.debug("DEBUG_COMPONENT_LOAD:   Has CFM attr: %s", hasattr(self.component, 'cfm'))
+        logger.debug("DEBUG_COMPONENT_LOAD:   CFM value: %s", getattr(self.component, 'cfm', 'None'))
+        logger.debug("DEBUG_COMPONENT_LOAD:   CFM type: %s", type(getattr(self.component, 'cfm', None)))
         
         if hasattr(self.component, 'cfm') and self.component.cfm is not None:
-            print(f"DEBUG_COMPONENT_LOAD:   Setting CFM spin to: {self.component.cfm}")
+            logger.debug("DEBUG_COMPONENT_LOAD:   Setting CFM spin to: %s", self.component.cfm)
             self.cfm_spin.setValue(self.component.cfm)
             self.use_standard_cb.setChecked(False)
             self.cfm_spin.setEnabled(True)
         else:
             # Use default CFM for component type
             default_cfm = get_default_cfm_for_component(self.component.component_type)
-            print(f"DEBUG_COMPONENT_LOAD:   Using default CFM: {default_cfm}")
+            logger.debug("DEBUG_COMPONENT_LOAD:   Using default CFM: %s", default_cfm)
             self.cfm_spin.setValue(default_cfm)
         # Try to restore frequency preview from a Mechanical Unit association on any path
         try:
@@ -939,7 +940,7 @@ class HVACComponentDialog(QDialog):
                         except Exception:
                             unit = None
                         if unit is not None:
-                            print(f"DEBUG[HVACComponentDialog]: Restoring preview from Mechanical Unit id={mu_id} via path id={p.id}")
+                            logger.debug("DEBUG[HVACComponentDialog]: Restoring preview from Mechanical Unit id=%s via path id=%s", mu_id, p.id)
                             # Reuse the same rendering helpers
                             import json
                             def parse_row(js):
@@ -969,7 +970,7 @@ class HVACComponentDialog(QDialog):
                 session.close()
             except Exception:
                 pass
-            print("DEBUG[HVACComponentDialog]: Failed to restore Mechanical Unit preview:", e)
+            logger.warning("Failed to restore Mechanical Unit preview: %s", e)
 
         # Restore BRANCH_TAKEOFF_90 choice and explicit duct dimensions if present
         try:
@@ -1031,7 +1032,7 @@ class HVACComponentDialog(QDialog):
             else:
                 self.has_vanes_cb.setChecked(False)
         except Exception as e:
-            print(f"DEBUG: Failed to load elbow properties: {e}")
+            logger.warning("Failed to load elbow properties: %s", e)
 
         # Load silencer product if this is a silencer component
         try:
@@ -1044,7 +1045,7 @@ class HVACComponentDialog(QDialog):
                     self._apply_silencer_product(product)
                 session.close()
         except Exception as e:
-            print(f"DEBUG: Failed to load silencer product: {e}")
+            logger.warning("Failed to load silencer product: %s", e)
 
         # Load placement context for radiated noise
         try:
@@ -1068,7 +1069,7 @@ class HVACComponentDialog(QDialog):
             # Update visibility of rooftop height field
             self._on_placement_changed(self.placement_combo.currentIndex())
         except Exception as e:
-            print(f"DEBUG: Failed to load placement context: {e}")
+            logger.warning("Failed to load placement context: %s", e)
 
     def save_component(self):
         """Save the HVAC component using standardized session management"""
@@ -1076,10 +1077,10 @@ class HVACComponentDialog(QDialog):
         if not self.validate_component_inputs():
             return
         
-        print(f"DEBUG_COMPONENT_SAVE_START: Starting save process")
-        print(f"DEBUG_COMPONENT_SAVE_START:   is_editing: {self.is_editing}")
-        print(f"DEBUG_COMPONENT_SAVE_START:   component_id: {getattr(self.component, 'id', 'None') if self.component else 'None'}")
-        print(f"DEBUG_COMPONENT_SAVE_START:   UI CFM value: {self.cfm_spin.value()}")
+        logger.debug("DEBUG_COMPONENT_SAVE_START: Starting save process")
+        logger.debug("DEBUG_COMPONENT_SAVE_START:   is_editing: %s", self.is_editing)
+        logger.debug("DEBUG_COMPONENT_SAVE_START:   component_id: %s", getattr(self.component, 'id', 'None') if self.component else 'None')
+        logger.debug("DEBUG_COMPONENT_SAVE_START:   UI CFM value: %s", self.cfm_spin.value())
         
         try:
             with get_hvac_session() as session:
@@ -1089,29 +1090,21 @@ class HVACComponentDialog(QDialog):
                     if not component:
                         raise ValueError("Component not found in database")
                     
-                    print(f"DEBUG_COMPONENT_SAVE_START: Found component in DB:")
-                    print(f"DEBUG_COMPONENT_SAVE_START:   DB CFM before save: {getattr(component, 'cfm', 'None')}")
+                    logger.debug("DEBUG_COMPONENT_SAVE_START: Found component in DB:")
+                    logger.debug("DEBUG_COMPONENT_SAVE_START:   DB CFM before save: %s", getattr(component, 'cfm', 'None'))
                     
-                    print("DEBUG[HVACComponentDialog]: Updating existing component", {
-                        "id": component.id, "prev_name": component.name, 
-                        "prev_type": component.component_type, "prev_noise": component.noise_level,
-                        "prev_cfm": getattr(component, 'cfm', None)
-                    })
+                    logger.debug("DEBUG[HVACComponentDialog]: Updating existing component %s", {'id': component.id, 'prev_name': component.name, 'prev_type': component.component_type, 'prev_noise': component.noise_level, 'prev_cfm': getattr(component, 'cfm', None)})
                     
                     # Apply changes to session-attached instance
                     self.apply_changes_to_component(component, session)
                     
-                    print(f"DEBUG_COMPONENT_SAVE_START: After apply_changes_to_component:")
-                    print(f"DEBUG_COMPONENT_SAVE_START:   DB CFM after apply: {getattr(component, 'cfm', 'None')}")
+                    logger.debug("DEBUG_COMPONENT_SAVE_START: After apply_changes_to_component:")
+                    logger.debug("DEBUG_COMPONENT_SAVE_START:   DB CFM after apply: %s", getattr(component, 'cfm', 'None'))
                     
                     # Update our dialog reference to the session-attached instance
                     self.component = component
                     
-                    print("DEBUG[HVACComponentDialog]: Saved component", {
-                        "id": component.id, "name": component.name, 
-                        "type": component.component_type, "noise": component.noise_level,
-                        "cfm": getattr(component, 'cfm', None)
-                    })
+                    logger.debug("DEBUG[HVACComponentDialog]: Saved component %s", {'id': component.id, 'name': component.name, 'type': component.component_type, 'noise': component.noise_level, 'cfm': getattr(component, 'cfm', None)})
                 else:
                     # Create new component
                     component = self.create_new_component()
@@ -1119,32 +1112,29 @@ class HVACComponentDialog(QDialog):
                     session.flush()  # Get ID before commit
                     self.component = component
                     
-                    print("DEBUG[HVACComponentDialog]: Created new component", {
-                        "id": component.id, "name": component.name, "type": component.component_type,
-                        "cfm": getattr(component, 'cfm', None)
-                    })
+                    logger.debug("DEBUG[HVACComponentDialog]: Created new component %s", {'id': component.id, 'name': component.name, 'type': component.component_type, 'cfm': getattr(component, 'cfm', None)})
                 
                 # Commit handled by context manager
-                print(f"DEBUG_COMPONENT_SAVE_START: About to commit changes")
+                logger.debug("DEBUG_COMPONENT_SAVE_START: About to commit changes")
             
             # Verify the save worked by re-querying
             with get_hvac_session() as verify_session:
                 if self.is_editing:
                     verify_component = verify_session.query(HVACComponent).filter(HVACComponent.id == self.component.id).first()
                     if verify_component:
-                        print(f"DEBUG_COMPONENT_SAVE_VERIFY: Post-save verification:")
-                        print(f"DEBUG_COMPONENT_SAVE_VERIFY:   DB CFM after commit: {getattr(verify_component, 'cfm', 'None')}")
-                        print(f"DEBUG_COMPONENT_SAVE_VERIFY:   Expected CFM: {self.cfm_spin.value()}")
+                        logger.debug("DEBUG_COMPONENT_SAVE_VERIFY: Post-save verification:")
+                        logger.debug("DEBUG_COMPONENT_SAVE_VERIFY:   DB CFM after commit: %s", getattr(verify_component, 'cfm', 'None'))
+                        logger.debug("DEBUG_COMPONENT_SAVE_VERIFY:   Expected CFM: %s", self.cfm_spin.value())
                         if getattr(verify_component, 'cfm', None) == self.cfm_spin.value():
-                            print(f"DEBUG_COMPONENT_SAVE_VERIFY:   SUCCESS: CFM saved correctly")
+                            logger.debug("DEBUG_COMPONENT_SAVE_VERIFY:   SUCCESS: CFM saved correctly")
                         else:
-                            print(f"DEBUG_COMPONENT_SAVE_VERIFY:   ERROR: CFM not saved correctly")
+                            logger.debug("DEBUG_COMPONENT_SAVE_VERIFY:   ERROR: CFM not saved correctly")
             
             self.component_saved.emit(self.component)
             self.accept()
             
         except Exception as e:
-            print(f"DEBUG_COMPONENT_SAVE_ERROR: Save failed with error: {e}")
+            logger.warning("Save failed with error: %s", e)
             QMessageBox.critical(self, "Save Error", f"Failed to save component:\n{str(e)}")
     
     def validate_component_inputs(self):
@@ -1194,9 +1184,9 @@ class HVACComponentDialog(QDialog):
         
         # Debug CFM save process
         cfm_value = self.cfm_spin.value()
-        print(f"DEBUG_COMPONENT_SAVE: Saving component {component.id} ({component.name})")
-        print(f"DEBUG_COMPONENT_SAVE:   UI CFM value: {cfm_value}")
-        print(f"DEBUG_COMPONENT_SAVE:   Setting component.cfm to: {cfm_value}")
+        logger.debug("DEBUG_COMPONENT_SAVE: Saving component %s (%s)", component.id, component.name)
+        logger.debug("DEBUG_COMPONENT_SAVE:   UI CFM value: %s", cfm_value)
+        logger.debug("DEBUG_COMPONENT_SAVE:   Setting component.cfm to: %s", cfm_value)
         component.cfm = cfm_value
         
         # Save elbow properties
@@ -1216,19 +1206,17 @@ class HVACComponentDialog(QDialog):
                 component.vane_chord_length = None
                 component.num_vanes = None
             
-            print(f"DEBUG_COMPONENT_SAVE:   Elbow properties: lining={component.lining_thickness}, "
-                  f"has_vanes={component.has_turning_vanes}, chord={component.vane_chord_length}, "
-                  f"num_vanes={component.num_vanes}")
+            logger.debug("DEBUG_COMPONENT_SAVE:   Elbow properties: lining=%s, has_vanes=%s, chord=%s, num_vanes=%s", component.lining_thickness, component.has_turning_vanes, component.vane_chord_length, component.num_vanes)
         except Exception as e:
-            print(f"DEBUG_COMPONENT_SAVE:   Error saving elbow properties: {e}")
+            logger.warning("Error saving elbow properties: %s", e)
 
         # Save silencer product selection
         try:
             if hasattr(self, '_selected_silencer_product_id') and self._selected_silencer_product_id:
                 component.selected_product_id = self._selected_silencer_product_id
-                print(f"DEBUG_COMPONENT_SAVE:   Silencer product: id={component.selected_product_id}")
+                logger.debug("DEBUG_COMPONENT_SAVE:   Silencer product: id=%s", component.selected_product_id)
         except Exception as e:
-            print(f"DEBUG_COMPONENT_SAVE:   Error saving silencer product: {e}")
+            logger.warning("Error saving silencer product: %s", e)
 
         # Save placement context for radiated noise
         try:
@@ -1240,10 +1228,9 @@ class HVACComponentDialog(QDialog):
             component.placement_override = self.placement_override_cb.isChecked()
             component.distance_to_receiver_ft = self.distance_to_receiver_spin.value()
             component.height_above_roof_ft = self.height_above_roof_spin.value()
-            print(f"DEBUG_COMPONENT_SAVE:   Placement context: {component.placement_context}, "
-                  f"override={component.placement_override}, dist={component.distance_to_receiver_ft}")
+            logger.debug("DEBUG_COMPONENT_SAVE:   Placement context: %s, override=%s, dist=%s", component.placement_context, component.placement_override, component.distance_to_receiver_ft)
         except Exception as e:
-            print(f"DEBUG_COMPONENT_SAVE:   Error saving placement context: {e}")
+            logger.warning("Error saving placement context: %s", e)
 
         # Handle mechanical unit association propagation
         self.update_mechanical_unit_associations(component, session)
@@ -1252,8 +1239,8 @@ class HVACComponentDialog(QDialog):
         """Create a new component instance from UI values"""
         name = self.name_edit.text().strip()
         cfm_value = self.cfm_spin.value()
-        print(f"DEBUG_COMPONENT_CREATE: Creating new component")
-        print(f"DEBUG_COMPONENT_CREATE:   UI CFM value: {cfm_value}")
+        logger.debug("DEBUG_COMPONENT_CREATE: Creating new component")
+        logger.debug("DEBUG_COMPONENT_CREATE:   UI CFM value: %s", cfm_value)
         
         # Prepare elbow properties
         lining_thickness = self.lining_thickness_spin.value() if self.has_lining_cb.isChecked() else None
@@ -1319,7 +1306,7 @@ class HVACComponentDialog(QDialog):
         # If user imported a Mechanical Unit in this edit, propagate association to any paths
         try:
             if self._selected_mech_unit_id:
-                print(f"DEBUG[HVACComponentDialog]: Propagating Mechanical Unit id {self._selected_mech_unit_id} to paths for component id {component.id}")
+                logger.debug("DEBUG[HVACComponentDialog]: Propagating Mechanical Unit id %s to paths for component id %s", self._selected_mech_unit_id, component.id)
                 paths = (
                     session.query(HVACPath)
                     .join(HVACSegment, HVACSegment.hvac_path_id == HVACPath.id)
@@ -1332,9 +1319,9 @@ class HVACComponentDialog(QDialog):
                     first_seg = sorted(p.segments, key=lambda s: getattr(s, 'segment_order', 0))[0]
                     if getattr(first_seg, 'from_component_id', None) == component.id:
                         p.primary_source_unit_id = self._selected_mech_unit_id
-                        print(f"DEBUG[HVACComponentDialog]: Updated path id={p.id} primary_source_unit_id -> MechanicalUnit id {self._selected_mech_unit_id}")
+                        logger.debug("DEBUG[HVACComponentDialog]: Updated path id=%s primary_source_unit_id -> MechanicalUnit id %s", p.id, self._selected_mech_unit_id)
         except Exception as e:
-            print("DEBUG[HVACComponentDialog]: Failed to update paths with Mechanical Unit:", e)
+            logger.warning("Failed to update paths with Mechanical Unit: %s", e)
     
     def delete_component(self):
         """Delete the HVAC component"""

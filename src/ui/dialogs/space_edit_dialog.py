@@ -2,6 +2,7 @@
 Space Edit Dialog - Edit properties of existing spaces
 """
 
+import logging
 import json
 import math
 
@@ -33,6 +34,8 @@ from ui.dialogs.space_noise_source_dialog import SpaceNoiseSourceDialog
 from data.materials_database import get_all_materials
 from help import HelpMixin
 from utils.settings_manager import get_settings_manager
+
+logger = logging.getLogger(__name__)
 
 
 class MaterialSearchWidget(QWidget):
@@ -151,12 +154,12 @@ class MaterialSearchWidget(QWidget):
         current_item = self.materials_list.currentItem()
         if current_item:
             material_key = current_item.data(Qt.UserRole)
-            print(f"DEBUG: MaterialSearchWidget.add_selected_material({self.category}): '{material_key}'")
+            logger.debug("DEBUG: MaterialSearchWidget.add_selected_material(%s): '%s'", self.category, material_key)
             self.material_selected.emit(material_key)
             self.search_edit.clear()
             self.materials_list.clearSelection()
         else:
-            print(f"DEBUG: MaterialSearchWidget.add_selected_material({self.category}): No item selected")
+            logger.debug("DEBUG: MaterialSearchWidget.add_selected_material(%s): No item selected", self.category)
             
     def toggle_expand(self):
         """Toggle between expanded and collapsed view of the materials list"""
@@ -252,11 +255,11 @@ class MaterialListWidget(QWidget):
         
     def add_material(self, material_key, default_area=None):
         """Add a material to the list with default square footage"""
-        print(f"DEBUG: MaterialListWidget.add_material({self.surface_type}): '{material_key}'")
+        logger.debug("DEBUG: MaterialListWidget.add_material(%s): '%s'", self.surface_type, material_key)
         
         # Check if material already exists
         if any(m['material_key'] == material_key for m in self.materials_data):
-            print(f"DEBUG:   Material already exists")
+            logger.debug("DEBUG:   Material already exists")
             return
             
         if material_key in self.all_materials:
@@ -274,11 +277,11 @@ class MaterialListWidget(QWidget):
             }
             
             self.materials_data.append(material_data)
-            print(f"DEBUG:   Material added with {default_area:.0f} sf")
+            logger.debug("DEBUG:   Material added with %.0f sf", default_area)
             self.update_display()
             self.material_changed.emit()
         else:
-            print(f"DEBUG:   Material not found in unified materials database")
+            logger.debug("DEBUG:   Material not found in unified materials database")
             
     def remove_selected_material(self):
         """Remove the selected material from the list"""
@@ -294,7 +297,7 @@ class MaterialListWidget(QWidget):
                 
     def update_display(self):
         """Update the display of materials"""
-        print(f"DEBUG: MaterialListWidget.update_display({self.surface_type}): {len(self.materials_data)} materials")
+        logger.debug("DEBUG: MaterialListWidget.update_display(%s): %s materials", self.surface_type, len(self.materials_data))
 
         # Avoid triggering edits while we repopulate the table
         try:
@@ -436,7 +439,7 @@ class MaterialListWidget(QWidget):
         
     def set_materials(self, materials):
         """Set the list of materials (backward compatibility)"""
-        print(f"DEBUG: MaterialListWidget.set_materials({self.surface_type}): {materials}")
+        logger.debug("DEBUG: MaterialListWidget.set_materials(%s): %s", self.surface_type, materials)
         
         self.materials_data = []
         if materials:
@@ -454,7 +457,7 @@ class MaterialListWidget(QWidget):
         
     def set_materials_data(self, materials_data):
         """Set materials with specific square footages"""
-        print(f"DEBUG: MaterialListWidget.set_materials_data({self.surface_type}): {materials_data}")
+        logger.debug("DEBUG: MaterialListWidget.set_materials_data(%s): %s", self.surface_type, materials_data)
         self.materials_data = materials_data.copy() if materials_data else []
         self.update_display()
 
@@ -1804,27 +1807,27 @@ class SpaceEditDialog(HelpMixin, QDialog):
         if not material_name:
             return None
             
-        print(f"DEBUG: find_material_key_by_name called with: '{material_name}'")
+        logger.debug("DEBUG: find_material_key_by_name called with: '%s'", material_name)
             
         # First try exact key match
         all_materials = get_all_materials()
         if material_name in all_materials:
-            print(f"DEBUG: Found exact key match: '{material_name}'")
+            logger.debug("DEBUG: Found exact key match: '%s'", material_name)
             return material_name
             
         # Then try to find by name
         for key, material in all_materials.items():
             if material['name'].lower() == material_name.lower():
-                print(f"DEBUG: Found name match: '{material_name}' -> '{key}'")
+                logger.debug("DEBUG: Found name match: '%s' -> '%s'", material_name, key)
                 return key
                 
         # Try partial name match
         for key, material in all_materials.items():
             if material_name.lower() in material['name'].lower():
-                print(f"DEBUG: Found partial name match: '{material_name}' -> '{key}'")
+                logger.debug("DEBUG: Found partial name match: '%s' -> '%s'", material_name, key)
                 return key
                 
-        print(f"DEBUG: No match found for: '{material_name}'")
+        logger.debug("DEBUG: No match found for: '%s'", material_name)
         return None
             
     def load_space_data(self):
@@ -1832,7 +1835,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
         if not self.space:
             return
             
-        print(f"DEBUG: load_space_data - Loading data for space ID: {self.space.id}")
+        logger.debug("DEBUG: load_space_data - Loading data for space ID: %s", self.space.id)
             
         # Load basic properties
         self.name_edit.setText(self.space.name or "")
@@ -1869,7 +1872,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
         # Load wall_area - use explicit None check since 0 is a valid (if uncommon) value
         if self.space.wall_area is not None:
             self.wall_area_spin.setValue(self.space.wall_area)
-            print(f"DEBUG: Loaded wall_area = {self.space.wall_area} for space '{self.space.name}'")
+            logger.debug("DEBUG: Loaded wall_area = %s for space '%s'", self.space.wall_area, self.space.name)
 
         # Recalculate floor_area and wall_area from the stored boundary pixel
         # dimensions using the drawing's authoritative calibrated scale_ratio.
@@ -1887,14 +1890,14 @@ class SpaceEditDialog(HelpMixin, QDialog):
             self.calculated_nc_label.setText(f"NC {self.space.calculated_nc:.0f}")
             
         # Load materials using new multiple materials system with fallback to legacy
-        print(f"DEBUG: Loading materials for space '{self.space.name}'")
+        logger.debug("DEBUG: Loading materials for space '%s'", self.space.name)
         
         # Try to load from new system first
         ceiling_materials = self.space.get_ceiling_materials()
         wall_materials = self.space.get_wall_materials()
         floor_materials = self.space.get_floor_materials()
         
-        print(f"DEBUG: Materials from new system:")
+        logger.debug("DEBUG: Materials from new system:")
         print(f"  ceiling_materials: {ceiling_materials}")
         print(f"  wall_materials: {wall_materials}")
         print(f"  floor_materials: {floor_materials}")
@@ -1903,19 +1906,19 @@ class SpaceEditDialog(HelpMixin, QDialog):
         if not ceiling_materials and self.space.ceiling_material:
             ceiling_key = self.find_material_key_by_name(self.space.ceiling_material)
             ceiling_materials = [ceiling_key] if ceiling_key else []
-            print(f"DEBUG: Fallback ceiling material: {ceiling_materials}")
+            logger.debug("DEBUG: Fallback ceiling material: %s", ceiling_materials)
             
         if not wall_materials and self.space.wall_material:
             wall_key = self.find_material_key_by_name(self.space.wall_material)
             wall_materials = [wall_key] if wall_key else []
-            print(f"DEBUG: Fallback wall material: {wall_materials}")
+            logger.debug("DEBUG: Fallback wall material: %s", wall_materials)
             
         if not floor_materials and self.space.floor_material:
             floor_key = self.find_material_key_by_name(self.space.floor_material)
             floor_materials = [floor_key] if floor_key else []
-            print(f"DEBUG: Fallback floor material: {floor_materials}")
+            logger.debug("DEBUG: Fallback floor material: %s", floor_materials)
         
-        print(f"DEBUG: Final processed materials:")
+        logger.debug("DEBUG: Final processed materials:")
         print(f"  ceiling_materials: {ceiling_materials}")
         print(f"  wall_materials: {wall_materials}")
         print(f"  floor_materials: {floor_materials}")
@@ -2014,10 +2017,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
                 # Fetch the drawing's authoritative scale_ratio
                 drawing = session.query(Drawing).filter(Drawing.id == boundary.drawing_id).first()
                 if drawing is None or not drawing.scale_ratio or drawing.scale_ratio <= 0:
-                    print(
-                        f"DEBUG: _recalculate_areas_from_boundary: no valid scale_ratio "
-                        f"on drawing for space '{self.space.name}', skipping recalc"
-                    )
+                    logger.debug("DEBUG: _recalculate_areas_from_boundary: no valid scale_ratio on drawing for space '%s', skipping recalc", self.space.name)
                     return
 
                 scale_ratio = drawing.scale_ratio  # pixels per foot (base zoom)
@@ -2077,13 +2077,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
                 )
 
                 if floor_diff > 0.01 or wall_diff > 0.01:
-                    print(
-                        f"DEBUG: _recalculate_areas_from_boundary: correcting areas for "
-                        f"space '{self.space.name}': "
-                        f"floor {current_floor:.1f}→{new_floor_area:.1f} sf, "
-                        f"wall {current_wall:.1f}→{new_wall_area:.1f} sf "
-                        f"(scale_ratio={scale_ratio:.4f})"
-                    )
+                    logger.debug("DEBUG: _recalculate_areas_from_boundary: correcting areas for space '%s': floor %.1f→%.1f sf, wall %.1f→%.1f sf (scale_ratio=%.4f)", self.space.name, current_floor, new_floor_area, current_wall, new_wall_area, scale_ratio)
                     self.area_spin.setValue(new_floor_area)
                     self.wall_area_spin.setValue(new_wall_area)
 
@@ -2094,17 +2088,13 @@ class SpaceEditDialog(HelpMixin, QDialog):
                     # Persist corrected values to Space record immediately
                     self._persist_corrected_areas(new_floor_area, new_wall_area)
                 else:
-                    print(
-                        f"DEBUG: _recalculate_areas_from_boundary: stored areas are "
-                        f"within 1% of recalculated values for space '{self.space.name}', "
-                        f"no correction needed"
-                    )
+                    logger.debug("DEBUG: _recalculate_areas_from_boundary: stored areas are within 1%% of recalculated values for space '%s', no correction needed", self.space.name)
 
             finally:
                 session.close()
 
         except Exception as exc:
-            print(f"DEBUG: _recalculate_areas_from_boundary error: {exc}")
+            logger.warning("_recalculate_areas_from_boundary error: %s", exc)
 
     def _persist_corrected_areas(self, floor_area, wall_area):
         """Write corrected floor_area and wall_area back to the Space DB record."""
@@ -2116,14 +2106,11 @@ class SpaceEditDialog(HelpMixin, QDialog):
                     space.floor_area = floor_area
                     space.wall_area = wall_area
                     session.commit()
-                    print(
-                        f"DEBUG: _persist_corrected_areas: saved floor_area={floor_area:.1f}, "
-                        f"wall_area={wall_area:.1f} for space '{self.space.name}'"
-                    )
+                    logger.debug("DEBUG: _persist_corrected_areas: saved floor_area=%.1f, wall_area=%.1f for space '%s'", floor_area, wall_area, self.space.name)
             finally:
                 session.close()
         except Exception as exc:
-            print(f"DEBUG: _persist_corrected_areas error: {exc}")
+            logger.warning("_persist_corrected_areas error: %s", exc)
 
     def room_type_index_changed(self, index):
         """Handle room type combo box index change"""
@@ -2386,7 +2373,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
         wall_materials = self.wall_materials.get_materials()
         floor_materials = self.floor_materials.get_materials()
         
-        print(f"DEBUG: apply_changes_to_space - Current materials in widgets:")
+        logger.debug("DEBUG: apply_changes_to_space - Current materials in widgets:")
         print(f"  ceiling_materials: {ceiling_materials}")
         print(f"  wall_materials: {wall_materials}")
         print(f"  floor_materials: {floor_materials}")
@@ -2452,7 +2439,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
         # Recalculate volume
         space.calculate_volume()
         
-        print(f"DEBUG: apply_changes_to_space - Applied changes to space ID: {space.id}")
+        logger.debug("DEBUG: apply_changes_to_space - Applied changes to space ID: %s", space.id)
     
     def verify_space_save(self, session, space_id):
         """Verify that space changes were actually persisted"""
@@ -2460,7 +2447,7 @@ class SpaceEditDialog(HelpMixin, QDialog):
         if not fresh_space:
             raise ValueError("Space verification failed: space not found after save")
             
-        print(f"DEBUG: verify_space_save - Fresh query verification:")
+        logger.debug("DEBUG: verify_space_save - Fresh query verification:")
         print(f"  fresh_space name: {fresh_space.name}")
         print(f"  fresh_space ceiling materials: {fresh_space.get_ceiling_materials()}")
         print(f"  fresh_space wall materials: {fresh_space.get_wall_materials()}")

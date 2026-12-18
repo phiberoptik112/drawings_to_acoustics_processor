@@ -3,11 +3,12 @@ PDF Mechanical Schedule Importer (PyMuPDF)
  - Extracts words with coordinates and reconstructs lines using block/line ids
  - Detects header row by keywords (MARK & NUMBER, or NAME/TAG & TYPE/UNIT)
  - Parses subsequent lines into unit records, capturing frequency bands when present
- - Emits verbose debug logs to stdout to aid troubleshooting
+ - Logs verbose troubleshooting detail at DEBUG level
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import json
 from typing import List, Dict, Any
@@ -16,16 +17,18 @@ import fitz  # PyMuPDF
 import json
 import traceback
 
+logger = logging.getLogger(__name__)
+
 # Optional deps for OCR fallback (import robustly when script executed directly)
 try:
     import numpy as np  # type: ignore
 except Exception as e:  # pragma: no cover
-    print(f"[DEBUG] numpy import failed: {e}")
+    logger.debug("[DEBUG] numpy import failed: %s", e)
     np = None  # type: ignore
 try:
     import cv2  # type: ignore
 except Exception as e:  # pragma: no cover
-    print(f"[DEBUG] cv2 import failed: {e}")
+    logger.debug("[DEBUG] cv2 import failed: %s", e)
     cv2 = None  # type: ignore
 try:
     # Try package-relative import
@@ -42,14 +45,14 @@ except Exception:
         spec.loader.exec_module(module)  # type: ignore
         extract_table = module.extract_table  # type: ignore
     except Exception as e:  # pragma: no cover
-        print(f"[DEBUG] image_table_to_csv import failed: {e}\n{traceback.format_exc()}")
+        logger.debug("[DEBUG] image_table_to_csv import failed: %s\n%s", e, traceback.format_exc())
         extract_table = None  # type: ignore
 
 # Optional pdfplumber fallback
 try:
     import pdfplumber  # type: ignore
 except Exception as e:  # pragma: no cover
-    print(f"[DEBUG] pdfplumber import failed: {e}")
+    logger.debug("[DEBUG] pdfplumber import failed: %s", e)
     pdfplumber = None  # type: ignore
 
 
@@ -121,7 +124,7 @@ def _parse_rows_to_units(rows: List[List[str]], debug: bool = False) -> List[Dic
             "outlet_levels_json": outlet_json,
         })
     if debug:
-        print(f"[DEBUG] OCR rows parsed -> {len(units)} units")
+        logger.debug("[DEBUG] OCR rows parsed -> %s units", len(units))
     return units
 
 
@@ -147,11 +150,11 @@ def _ocr_page_to_units(page: fitz.Page, debug: bool = False) -> List[Dict[str, A
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         if debug:
-            print(f"[DEBUG] OCR subprocess rc={result.returncode}")
+            logger.debug("[DEBUG] OCR subprocess rc=%s", result.returncode)
             if result.stdout:
-                print(f"[DEBUG] OCR stdout: {result.stdout[:1000]}")
+                logger.debug("[DEBUG] OCR stdout: %s", result.stdout[:1000])
             if result.stderr:
-                print(f"[DEBUG] OCR stderr: {result.stderr[:1000]}")
+                logger.debug("[DEBUG] OCR stderr: %s", result.stderr[:1000])
         if result.returncode != 0 or not os.path.exists(csv_path):
             return []
         rows: List[List[str]] = []
@@ -160,9 +163,9 @@ def _ocr_page_to_units(page: fitz.Page, debug: bool = False) -> List[Dict[str, A
             for row in reader:
                 rows.append(row)
         if debug:
-            print(f"[DEBUG] OCR CSV rows: {len(rows)}")
+            logger.debug("[DEBUG] OCR CSV rows: %s", len(rows))
             if rows:
-                print(f"[DEBUG] OCR CSV first row: {rows[0]}")
+                logger.debug("[DEBUG] OCR CSV first row: %s", rows[0])
         return _parse_rows_to_units(rows, debug=debug)
 
 
@@ -170,7 +173,7 @@ def _plumber_extract_units(pdf_path: str, debug: bool = False) -> List[Dict[str,
     """Use pdfplumber to extract table cells into rows, then parse."""
     if pdfplumber is None:
         if debug:
-            print("[DEBUG] pdfplumber not available")
+            logger.debug("[DEBUG] pdfplumber not available")
         return []
     units: List[Dict[str, Any]] = []
     try:
@@ -185,12 +188,12 @@ def _plumber_extract_units(pdf_path: str, debug: bool = False) -> List[Dict[str,
                 }
                 tables = page.extract_tables(table_settings=settings) or []
                 if debug:
-                    print(f"[DEBUG] pdfplumber page {pi}: {len(tables)} tables (lines strategy)")
+                    logger.debug("[DEBUG] pdfplumber page %s: %s tables (lines strategy)", pi, len(tables))
                 if not tables:
                     # Fallback to default extraction
                     tables = page.extract_tables() or []
                     if debug:
-                        print(f"[DEBUG] pdfplumber page {pi}: {len(tables)} tables (default strategy)")
+                        logger.debug("[DEBUG] pdfplumber page %s: %s tables (default strategy)", pi, len(tables))
                 for ti, table in enumerate(tables):
                     # table is List[List[str|None]]
                     rows: List[List[str]] = []
@@ -202,10 +205,10 @@ def _plumber_extract_units(pdf_path: str, debug: bool = False) -> List[Dict[str,
                     parsed = _parse_rows_to_units(rows, debug=debug)
                     units.extend(parsed)
                     if debug:
-                        print(f"[DEBUG] pdfplumber page {pi} table {ti}: parsed {len(parsed)} units")
+                        logger.debug("[DEBUG] pdfplumber page %s table %s: parsed %s units", pi, ti, len(parsed))
     except Exception as e:
         if debug:
-            print(f"[DEBUG] pdfplumber error: {e}\n{traceback.format_exc()}")
+            logger.debug("[DEBUG] pdfplumber error: %s\n%s", e, traceback.format_exc())
     return units
 
 
@@ -217,20 +220,20 @@ def extract_units_from_pdf(pdf_path: str, debug: bool = False) -> List[Dict[str,
         words = page.get_text("words") or []
         lines = _lines_from_words(words)
         if debug:
-            print(f"[DEBUG] Page {pi}: {len(words)} words, {len(lines)} lines")
+            logger.debug("[DEBUG] Page %s: %s words, %s lines", pi, len(words), len(lines))
             for idx, row in enumerate(lines[:20]):
-                print(f"[DEBUG] L{idx:02d}: {' '.join(row)}")
+                logger.debug("[DEBUG] L%02d: %s", idx, ' '.join(row))
 
         if not lines:
             # Likely a scanned/image-only PDF — try pdfplumber first, then OCR
             if debug:
-                print(f"[DEBUG] Page {pi}: no text lines; trying pdfplumber")
+                logger.debug("[DEBUG] Page %s: no text lines; trying pdfplumber", pi)
             pl_units = _plumber_extract_units(pdf_path, debug=debug)
             if pl_units:
                 units.extend(pl_units)
             else:
                 if debug:
-                    print(f"[DEBUG] Page {pi}: pdfplumber found nothing; invoking OCR fallback")
+                    logger.debug("[DEBUG] Page %s: pdfplumber found nothing; invoking OCR fallback", pi)
                 units.extend(_ocr_page_to_units(page, debug=debug))
             continue
 
@@ -249,7 +252,7 @@ def extract_units_from_pdf(pdf_path: str, debug: bool = False) -> List[Dict[str,
 
         if header_idx is None:
             if debug:
-                print(f"[DEBUG] Page {pi}: No header detected in text; trying pdfplumber then OCR")
+                logger.debug("[DEBUG] Page %s: No header detected in text; trying pdfplumber then OCR", pi)
             pl_units = _plumber_extract_units(pdf_path, debug=debug)
             if pl_units:
                 units.extend(pl_units)
@@ -284,8 +287,8 @@ def extract_units_from_pdf(pdf_path: str, debug: bool = False) -> List[Dict[str,
         }
 
         if debug:
-            print(f"[DEBUG] Page {pi}: header tokens = {header}")
-            print(f"[DEBUG] indices: name={idx_name}, type={idx_type}, mark={idx_mark}, number={idx_number}, freq={idxs_freq}")
+            logger.debug("[DEBUG] Page %s: header tokens = %s", pi, header)
+            logger.debug("[DEBUG] indices: name=%s, type=%s, mark=%s, number=%s, freq=%s", idx_name, idx_type, idx_mark, idx_number, idxs_freq)
 
         page_units_before = len(units)
         for li, row in enumerate(data_rows, start=header_idx + 2):
@@ -356,7 +359,7 @@ def extract_units_from_pdf(pdf_path: str, debug: bool = False) -> List[Dict[str,
 
         if debug:
             added = len(units) - page_units_before
-            print(f"[DEBUG] Page {pi}: parsed {added} rows")
+            logger.debug("[DEBUG] Page %s: parsed %s rows", pi, added)
 
     return units
 

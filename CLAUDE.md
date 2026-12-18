@@ -345,7 +345,7 @@ python src/calculations/hvac_validation.py
 **Environment Flags:**
 Calculations give the same results however the app is started (`init.sh`, `run_windows.bat`, `python src/main.py`, tests, the PyInstaller build). The launchers set no flag that changes a result.
 - Read on/off flags with `env_flag(name, default)` from `src/utils/platform_utils.py`, never with a bare `os.environ.get(name)`, which treats `"0"` as on. On: `1`/`true`/`yes`/`on`. Off: `0`/`false`/`no`/`off`/empty.
-- `HVAC_DEBUG_EXPORT` (default off): verbose HVAC debug prints and debug-export files. The HVAC debug dialog toggles it at runtime.
+- `HVAC_DEBUG_EXPORT` (default off): verbose HVAC debug output and debug-export files. Trace output is logged with `logger.debug(...)` (one `logging.getLogger(__name__)` per module, lazy `%s` args), never `print`, so a normal run stays quiet; the flag sets the `calculations`, `drawing` and `ui` loggers to DEBUG via `sync_debug_logging()` in `src/utils/logging_config.py`. Code that changes the flag at runtime (the HVAC debug dialog does) must call `sync_debug_logging()` afterwards. `ACOUSTIC_LOG_LEVEL=DEBUG` turns on DEBUG for every module.
 - `HVAC_CALC_TRACE` (default off): calculator flow tracer; `HVAC_TRACE_LEVEL` sets its detail.
 - `HVAC_USE_PATH_DATA_BUILDER` (default on): HVAC path data comes from `PathDataBuilder` (`src/calculations/path_data_builder.py`). Setting it to `0` switches to the legacy builder in `HVACPathCalculator._build_path_data_within_session`. Use that only to compare results.
 

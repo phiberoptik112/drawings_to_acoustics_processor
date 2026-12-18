@@ -2,6 +2,7 @@
 Room Properties Dialog - Convert drawn rectangles to spaces with acoustic properties
 """
 
+import logging
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QLabel, QLineEdit, QTextEdit, QComboBox, 
                              QPushButton, QGroupBox, QDoubleSpinBox,
@@ -12,6 +13,8 @@ from PySide6.QtGui import QFont
 
 from data.materials import STANDARD_MATERIALS, ROOM_TYPE_DEFAULTS, get_materials_by_category
 from .material_search_dialog import MaterialSearchDialog
+
+logger = logging.getLogger(__name__)
 
 
 class RoomPropertiesDialog(QDialog):
@@ -522,7 +525,7 @@ class RoomPropertiesDialog(QDialog):
             
             if perimeter and perimeter > 0:
                 space_data['wall_area'] = perimeter * space_data['ceiling_height']
-                print(f"DEBUG: Calculated wall_area = {space_data['wall_area']:.2f} sf (perimeter={perimeter:.2f}, height={space_data['ceiling_height']:.2f})")
+                logger.debug("DEBUG: Calculated wall_area = %.2f sf (perimeter=%.2f, height=%.2f)", space_data['wall_area'], perimeter, space_data['ceiling_height'])
                 
         # Emit signal and close
         self.space_created.emit(space_data)

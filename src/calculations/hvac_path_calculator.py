@@ -2,6 +2,7 @@
 HVAC Path Calculator - Complete HVAC path noise analysis system
 """
 
+import logging
 import math
 from typing import Dict, List, Tuple, Optional, Any
 from dataclasses import dataclass
@@ -29,6 +30,8 @@ import json as _json
 import csv as _csv
 from utils import get_user_data_directory
 from utils.platform_utils import env_flag
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -176,11 +179,11 @@ class HVACPathCalculator:
                             if len(db_components) == 0:
                                 import os
                                 if env_flag('HVAC_DEBUG_EXPORT'):
-                                    print(f"DEBUG: Linking primary source component '{hvac_comp.name}' to mechanical unit '{matched_unit.name}'")
+                                    logger.debug("DEBUG: Linking primary source component '%s' to mechanical unit '%s'", hvac_comp.name, matched_unit.name)
                     except Exception as e:
                         import os
                         if env_flag('HVAC_DEBUG_EXPORT'):
-                            print(f"DEBUG: Auto-linking failed for component '{hvac_comp.name}': {e}")
+                            logger.debug("DEBUG: Auto-linking failed for component '%s': %s", hvac_comp.name, e)
                     
                     db_components[len(db_components)] = hvac_comp
                 
@@ -196,11 +199,11 @@ class HVACPathCalculator:
                         primary_source_unit_id = matched_unit.id
                         import os
                         if env_flag('HVAC_DEBUG_EXPORT'):
-                            print(f"DEBUG: Matched primary source component '{source_comp.name}' to mechanical unit '{matched_unit.name}' for spectrum enrichment")
+                            logger.debug("DEBUG: Matched primary source component '%s' to mechanical unit '%s' for spectrum enrichment", source_comp.name, matched_unit.name)
                 except Exception as e:
                     import os
                     if env_flag('HVAC_DEBUG_EXPORT'):
-                        print(f"DEBUG: Could not match primary source to mechanical unit: {e}")
+                        logger.debug("DEBUG: Could not match primary source to mechanical unit: %s", e)
                 
                 # Derive drawing_set_id from the first component's drawing
                 drawing_set_id = None
@@ -213,7 +216,7 @@ class HVACPathCalculator:
                 except Exception as e:
                     import os
                     if env_flag('HVAC_DEBUG_EXPORT'):
-                        print(f"DEBUG: Could not derive drawing_set_id: {e}")
+                        logger.debug("DEBUG: Could not derive drawing_set_id: %s", e)
                 
                 hvac_path = HVACPath(
                     project_id=project_id,
@@ -233,13 +236,13 @@ class HVACPathCalculator:
                 import os
                 debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
                 if debug_enabled:
-                    print(f"DEBUG_PATH: Creating {len(segments)} segments from drawing data:")
+                    logger.debug("DEBUG_PATH: Creating %s segments from drawing data:", len(segments))
                 for i, seg_data in enumerate(segments):
                     if debug_enabled:
-                        print(f"DEBUG_PATH: Segment {i} data keys: {list(seg_data.keys())}")
-                        print(f"DEBUG_PATH: Segment {i} length_real: {seg_data.get('length_real', 'MISSING')}")
-                        print(f"DEBUG_PATH: Segment {i} duct_width: {seg_data.get('duct_width', 'MISSING')}")
-                        print(f"DEBUG_PATH: Segment {i} duct_height: {seg_data.get('duct_height', 'MISSING')}")
+                        logger.debug("DEBUG_PATH: Segment %s data keys: %s", i, list(seg_data.keys()))
+                        logger.debug("DEBUG_PATH: Segment %s length_real: %s", i, seg_data.get('length_real', 'MISSING'))
+                        logger.debug("DEBUG_PATH: Segment %s duct_width: %s", i, seg_data.get('duct_width', 'MISSING'))
+                        logger.debug("DEBUG_PATH: Segment %s duct_height: %s", i, seg_data.get('duct_height', 'MISSING'))
                     # Find the actual connected components
                     from_comp_id = None
                     to_comp_id = None
@@ -279,11 +282,11 @@ class HVACPathCalculator:
                             cfm_source = f"default_for_{from_comp.component_type}"
                         
                         # Debug CFM assignment
-                        print(f"DEBUG_CFM: Segment {i+1} CFM assignment:")
-                        print(f"DEBUG_CFM:   From component: {from_comp.component_type if from_comp else 'None'}")
-                        print(f"DEBUG_CFM:   Component CFM: {getattr(from_comp, 'cfm', 'None') if from_comp else 'None'}")
-                        print(f"DEBUG_CFM:   CFM source: {cfm_source}")
-                        print(f"DEBUG_CFM:   Final segment CFM: {segment_cfm}")
+                        logger.debug("DEBUG_CFM: Segment %s CFM assignment:", i + 1)
+                        logger.debug("DEBUG_CFM:   From component: %s", from_comp.component_type if from_comp else 'None')
+                        logger.debug("DEBUG_CFM:   Component CFM: %s", getattr(from_comp, 'cfm', 'None') if from_comp else 'None')
+                        logger.debug("DEBUG_CFM:   CFM source: %s", cfm_source)
+                        logger.debug("DEBUG_CFM:   Final segment CFM: %s", segment_cfm)
                             
                         hvac_segment = HVACSegment(
                             hvac_path_id=hvac_path.id,
@@ -351,16 +354,16 @@ class HVACPathCalculator:
                             created_segments.append(hvac_segment)
                         else:
                             if self.debug_export_enabled:
-                                print(f"DEBUG: Skipping segment {i} creation - endpoints not both resolved (from={from_comp_id}, to={to_comp_id})")
+                                logger.debug("DEBUG: Skipping segment %s creation - endpoints not both resolved (from=%s, to=%s)", i, from_comp_id, to_comp_id)
                 
                 # Reorder segments by connectivity from source to terminal
                 try:
                     ordered = self._order_segments_by_connectivity(created_segments, preferred_source_component_id=getattr(source_comp, 'id', None))
                     for idx, seg in enumerate(ordered):
                         seg.segment_order = idx + 1
-                    print(f"DEBUG: Reordered {len(ordered)} segments by connectivity from source -> terminal")
+                    logger.debug("DEBUG: Reordered %s segments by connectivity from source -> terminal", len(ordered))
                 except Exception as e:
-                    print(f"DEBUG: Failed to reorder segments by connectivity: {e}")
+                    logger.warning("Failed to reorder segments by connectivity: %s", e)
 
                 
                 # Session commit handled by context manager
@@ -395,12 +398,12 @@ class HVACPathCalculator:
         # Delineated banner for calculator start
         try:
             if getattr(self, 'debug_export_enabled', False):
-                print(f"\n===== [PATH CALCULATOR] START | origin={origin} | path_id={path_id} =====")
+                logger.debug("\n===== [PATH CALCULATOR] START | origin=%s | path_id=%s =====", origin, path_id)
         except Exception:
             pass
-        print('-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-')
-        print("DEBUG_PATH_CALCULATOR: Starting NEW path noise calculation")
-        print("-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-")
+        logger.debug("-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-")
+        logger.debug("DEBUG_PATH_CALCULATOR: Starting NEW path noise calculation")
+        logger.debug("-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-")
         # Pre-calculation validation
         validation_framework = HVACValidationFramework(self.project_id)
         
@@ -412,21 +415,21 @@ class HVACPathCalculator:
                     validation_result = validation_framework.validate_path(path)
                     
 
-                    print(f"DEBUG: Pre-calculation validation - Valid: {validation_result.is_valid}")
+                    logger.debug("DEBUG: Pre-calculation validation - Valid: %s", validation_result.is_valid)
                     if validation_result.errors:
-                        print(f"DEBUG: Validation errors: {validation_result.errors}")
+                        logger.debug("DEBUG: Validation errors: %s", validation_result.errors)
                     if validation_result.warnings:
-                        print(f"DEBUG: Validation warnings: {validation_result.warnings}")
+                        logger.debug("DEBUG: Validation warnings: %s", validation_result.warnings)
                     
                     # Log validation issues but don't stop calculation unless critical
                     if not validation_result.is_valid and any("None" in error or "must have" in error for error in validation_result.errors):
-                        print(f"Critical validation failure: {validation_result.errors}")
+                        logger.warning("Critical validation failure: %s", validation_result.errors)
                         # Return empty result for critical failures - need to check PathAnalysisResult structure
                         pass  # Continue with normal calculation for now
                         
         except Exception as e:
             if self.debug_export_enabled:
-                print(f"DEBUG: Validation check failed: {e}")
+                logger.debug("DEBUG: Validation check failed: %s", e)
         
         session = None
         try:
@@ -443,9 +446,9 @@ class HVACPathCalculator:
             except Exception:
                 pass
             try:
-                print("--------------------------------")
-                print("DEBUG_PATH_CALCULATOR: Building path data from database")
-                print("--------------------------------")
+                logger.debug("--------------------------------")
+                logger.debug("DEBUG_PATH_CALCULATOR: Building path data from database")
+                logger.debug("--------------------------------")
                 path_data = self.build_path_data_from_db(hvac_path)
             finally:
                 try:
@@ -458,33 +461,33 @@ class HVACPathCalculator:
             
             # Perform calculation with enhanced debugging
             if self.debug_export_enabled:
-                print(f"DEBUG: Pre-calculation path_data structure:")
-                print(f"DEBUG: - Source component: {str(path_data.get('source_component', {}))[:100]}")
-                print(f"DEBUG: - Terminal component: {path_data.get('terminal_component', {})}")
-                print(f"DEBUG: - Segments count: {len(path_data.get('segments', []))}")
+                logger.debug("DEBUG: Pre-calculation path_data structure:")
+                logger.debug("DEBUG: - Source component: %s", str(path_data.get('source_component', {}))[:100])
+                logger.debug("DEBUG: - Terminal component: %s", path_data.get('terminal_component', {}))
+                logger.debug("DEBUG: - Segments count: %s", len(path_data.get('segments', [])))
                 for i, seg in enumerate(path_data.get('segments', [])):
-                    print(f"DEBUG: - Segment {i+1}: length={seg.get('length')}, flow_rate={seg.get('flow_rate')}, duct={seg.get('duct_width')}x{seg.get('duct_height')}")
+                    logger.debug("DEBUG: - Segment %s: length=%s, flow_rate=%s, duct=%sx%s", i + 1, seg.get('length'), seg.get('flow_rate'), seg.get('duct_width'), seg.get('duct_height'))
                 
             receiver_params = build_receiver_params(hvac_path, session)
             calc_results = self.noise_calculator.calculate_hvac_path_noise(
                 path_data, debug=debug, origin=origin, path_id=str(path_id), receiver=receiver_params)
             
             if self.debug_export_enabled:
-                print(f"DEBUG: Post-calculation results:")
-                print(f"DEBUG: - Source noise: {calc_results.get('source_noise')} dB(A)")
-                print(f"DEBUG: - Terminal noise: {calc_results.get('terminal_noise')} dB(A)")
-                print(f"DEBUG: - Calculation valid: {calc_results.get('calculation_valid')}")
-                print(f"DEBUG: - Error: {calc_results.get('error')}")
-                print(f"DEBUG: - Path segments count: {len(calc_results.get('path_segments', []))}")
+                logger.debug("DEBUG: Post-calculation results:")
+                logger.debug("DEBUG: - Source noise: %s dB(A)", calc_results.get('source_noise'))
+                logger.debug("DEBUG: - Terminal noise: %s dB(A)", calc_results.get('terminal_noise'))
+                logger.debug("DEBUG: - Calculation valid: %s", calc_results.get('calculation_valid'))
+                logger.debug("DEBUG: - Error: %s", calc_results.get('error'))
+                logger.debug("DEBUG: - Path segments count: %s", len(calc_results.get('path_segments', [])))
                 if calc_results.get('warnings'):
-                    print(f"DEBUG: - Warnings: {calc_results.get('warnings')}")
+                    logger.debug("DEBUG: - Warnings: %s", calc_results.get('warnings'))
             
             # Optional debug export
             try:
                 if getattr(self, 'debug_export_enabled', False):
                     self._debug_export_path_result(hvac_path, path_data, calc_results)
             except Exception as e:
-                print(f"DEBUG_EXPORT: failed to export debug data for path {hvac_path.id}: {e}")
+                logger.warning("Failed to export debug data for path %s: %s", hvac_path.id, e)
             
             # Update database with results
             if calc_results['calculation_valid']:
@@ -497,10 +500,10 @@ class HVACPathCalculator:
             
             # Create result object
             if self.debug_export_enabled:
-                print(f"DEBUG: Creating PathAnalysisResult with:")
-                print(f"DEBUG: - calc_results['calculation_valid']: {calc_results['calculation_valid']}")
-                print(f"DEBUG: - calc_results['source_noise']: {calc_results['source_noise']}")
-                print(f"DEBUG: - calc_results['terminal_noise']: {calc_results['terminal_noise']}")
+                logger.debug("DEBUG: Creating PathAnalysisResult with:")
+                logger.debug("DEBUG: - calc_results['calculation_valid']: %s", calc_results['calculation_valid'])
+                logger.debug("DEBUG: - calc_results['source_noise']: %s", calc_results['source_noise'])
+                logger.debug("DEBUG: - calc_results['terminal_noise']: %s", calc_results['terminal_noise'])
             
             result = PathAnalysisResult(
                 path_id=path_id,
@@ -526,7 +529,7 @@ class HVACPathCalculator:
             session.close()
             try:
                 if getattr(self, 'debug_export_enabled', False):
-                    print(f"===== [PATH CALCULATOR] END   | origin={origin} | valid={result.calculation_valid} | nc={result.nc_rating} | terminal={result.terminal_noise:.1f} dB(A) =====\n")
+                    logger.debug("===== [PATH CALCULATOR] END   | origin=%s | valid=%s | nc=%s | terminal=%.1f dB(A) =====\n", origin, result.calculation_valid, result.nc_rating, result.terminal_noise)
             except Exception:
                 pass
             return result
@@ -551,7 +554,7 @@ class HVACPathCalculator:
             )
             try:
                 if getattr(self, 'debug_export_enabled', False):
-                    print(f"===== [PATH CALCULATOR] END   | origin={origin} | valid={end_result.calculation_valid} | error=1 =====\n")
+                    logger.debug("===== [PATH CALCULATOR] END   | origin=%s | valid=%s | error=1 =====\n", origin, end_result.calculation_valid)
             except Exception:
                 pass
             return end_result
@@ -590,7 +593,7 @@ class HVACPathCalculator:
             session.close()
             
         except Exception as e:
-            print(f"Error calculating project paths: {e}")
+            logger.error("Error calculating project paths: %s", e)
         
         return results
     
@@ -608,7 +611,7 @@ class HVACPathCalculator:
                 HVACPath.nc_basis.is_(None),
             ).all()]
         except Exception as e:
-            print(f"Error finding paths to recalculate: {e}")
+            logger.error("Error finding paths to recalculate: %s", e)
             return 0
         finally:
             if session is not None:
@@ -631,11 +634,11 @@ class HVACPathCalculator:
         Returns:
             Path data dictionary for noise calculation
         """
-        print("-=-=--=-=-=-=-=--=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-")
-        print(f"DEBUG_ENTRY: build_path_data_from_db called")
-        print("-=-=--=-=-=-=-=--=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-")
-        print(f"DEBUG_ENTRY: hvac_path type: {type(hvac_path)}")
-        print(f"DEBUG_ENTRY: hvac_path id: {getattr(hvac_path, 'id', 'None')}")
+        logger.debug("-=-=--=-=-=-=-=--=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-")
+        logger.debug("DEBUG_ENTRY: build_path_data_from_db called")
+        logger.debug("-=-=--=-=-=-=-=--=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-")
+        logger.debug("DEBUG_ENTRY: hvac_path type: %s", type(hvac_path))
+        logger.debug("DEBUG_ENTRY: hvac_path id: %s", getattr(hvac_path, 'id', 'None'))
         
         # Always refetch the path with eager-loaded relationships to avoid
         # lazy-loading on detached instances coming from the UI layer.
@@ -645,7 +648,7 @@ class HVACPathCalculator:
             if path_id is None:
                 raise ValueError("HVACPath id is required to build path data")
             
-            print(f"DEBUG_ENTRY: Using path_id: {path_id}")
+            logger.debug("DEBUG_ENTRY: Using path_id: %s", path_id)
             
             from models.database import get_hvac_session
             with get_hvac_session() as session:
@@ -677,7 +680,7 @@ class HVACPathCalculator:
                 
         except Exception as e:
             if self.debug_export_enabled:
-                print(f"DEBUG: Database path fetch failed: {e}")
+                logger.debug("DEBUG: Database path fetch failed: %s", e)
             # Fall through and try with the provided object
         
         # Fallback: try to build with the provided object (might be detached)
@@ -685,7 +688,7 @@ class HVACPathCalculator:
 
     def _build_path_data_within_session(self, hvac_path: HVACPath, session) -> Optional[Dict]:
         """Build path data within an active database session to avoid detached instances"""
-        print(f"DEBUG_LEGACY: _build_path_data_within_session called for path {getattr(hvac_path, 'id', 'unknown')}")
+        logger.debug("DEBUG_LEGACY: _build_path_data_within_session called for path %s", getattr(hvac_path, 'id', 'unknown'))
         # PathDataBuilder is the standard builder. HVAC_USE_PATH_DATA_BUILDER=0 is
         # an explicit opt-out to the legacy builder below, for comparing results
         # only. The legacy builder is also used if PathDataBuilder fails.
@@ -699,7 +702,7 @@ class HVACPathCalculator:
                 pdb = PathDataBuilder(self.debug_logger, segment_builder, mechanical_unit_finder)
                 # Build ordered segments first using existing ordering logic
                 segments = hvac_path.segments
-                print(f"DEBUG_PDB: Number of segments: {len(segments) if segments else 0}")
+                logger.debug("DEBUG_PDB: Number of segments: %s", len(segments) if segments else 0)
                 try:
                     preferred_source_id = getattr(hvac_path, 'primary_source_id', None)
                     # Get explicit element sequence if available
@@ -712,7 +715,7 @@ class HVACPathCalculator:
                     segments = self.order_segments_for_path(list(segments), preferred_source_id, element_sequence)
                 except Exception as _e:
                     if self.debug_export_enabled:
-                        print(f"DEBUG_PDB: Using stored segment order; connectivity ordering failed: {_e}")
+                        logger.debug("DEBUG_PDB: Using stored segment order; connectivity ordering failed: %s", _e)
                 # Validation framework for range checks
                 try:
                     from .hvac_validation import HVACValidationFramework
@@ -735,19 +738,19 @@ class HVACPathCalculator:
                         path_data['segments'] = inject_silencer_elements(flowed, hvac_path, session)
                         path_data['flow_warnings'] = list(getattr(self, 'last_flow_warnings', []) or [])
                     except Exception as _fe:
-                        print(f"DEBUG_PDB: segment flow propagation failed: {_fe}; keeping builder segments")
+                        logger.debug("DEBUG_PDB: segment flow propagation failed: %s; keeping builder segments", _fe)
                         path_data.setdefault('flow_warnings', [])
                     # Enhanced debug export
                     if self.debug_export_enabled:
                         self._export_enhanced_debug_data(hvac_path, path_data)
-                    print(f"DEBUG_PDB: PathDataBuilder successfully built path data")
+                    logger.debug("DEBUG_PDB: PathDataBuilder successfully built path data")
                     return path_data
                 else:
-                    print(f"DEBUG_PDB: PathDataBuilder returned None — falling back to legacy method")
+                    logger.debug("DEBUG_PDB: PathDataBuilder returned None — falling back to legacy method")
             except Exception as _e:
-                print(f"DEBUG_PDB: PathDataBuilder failed with error: {_e}; falling back to legacy method")
+                logger.debug("DEBUG_PDB: PathDataBuilder failed with error: %s; falling back to legacy method", _e)
         else:
-            print("DEBUG_LEGACY: HVAC_USE_PATH_DATA_BUILDER is off - using the legacy path data builder")
+            logger.debug("DEBUG_LEGACY: HVAC_USE_PATH_DATA_BUILDER is off - using the legacy path data builder")
         
         try:
             from models.mechanical import MechanicalUnit
@@ -759,9 +762,9 @@ class HVACPathCalculator:
             }
             
             segments = hvac_path.segments
-            print(f"DEBUG_LEGACY: Number of segments: {len(segments) if segments else 0}")
+            logger.debug("DEBUG_LEGACY: Number of segments: %s", len(segments) if segments else 0)
             if not segments:
-                print(f"DEBUG_LEGACY: No segments found, returning None")
+                logger.debug("DEBUG_LEGACY: No segments found, returning None")
                 return None
             
             # Ensure segments are ordered by actual connectivity or explicit sequence
@@ -777,64 +780,59 @@ class HVACPathCalculator:
                 segments = self.order_segments_for_path(list(segments), preferred_source_id, element_sequence)
             except Exception as e:
                 if self.debug_export_enabled:
-                    print(f"DEBUG: Using stored segment order; connectivity ordering failed: {e}")
+                    logger.debug("DEBUG: Using stored segment order; connectivity ordering failed: %s", e)
 
             # Get source: prefer explicit HVACComponent relationship; otherwise derive from MechanicalUnit or first component
             source_cfm = None  # set from the source component when one is linked
             source_comp = getattr(hvac_path, 'primary_source', None)
             
-            print(f"DEBUG_SOURCE_SELECTION: Source component selection logic:")
-            print(f"DEBUG_SOURCE_SELECTION:   hvac_path.primary_source: {source_comp}")
-            print(f"DEBUG_SOURCE_SELECTION:   hvac_path.primary_source_id: {getattr(hvac_path, 'primary_source_id', None)}")
-            print(f"DEBUG_SOURCE_SELECTION:   hvac_path.id: {getattr(hvac_path, 'id', None)}")
-            print(f"DEBUG_SOURCE_SELECTION:   IMPORTANT: The configured primary source is ELBOW-1 (ID: 5)")
-            print(f"DEBUG_SOURCE_SELECTION:   ELBOW-1 is a passive component - it will inherit CFM from upstream active components")
-            print(f"DEBUG_SOURCE_SELECTION:   The actual CFM source should be RF 1-1 (ID: 197) - the active fan component")
+            logger.debug("DEBUG_SOURCE_SELECTION: Source component selection logic:")
+            logger.debug("DEBUG_SOURCE_SELECTION:   hvac_path.primary_source: %s", source_comp)
+            logger.debug("DEBUG_SOURCE_SELECTION:   hvac_path.primary_source_id: %s", getattr(hvac_path, 'primary_source_id', None))
+            logger.debug("DEBUG_SOURCE_SELECTION:   hvac_path.id: %s", getattr(hvac_path, 'id', None))
+            logger.debug("DEBUG_SOURCE_SELECTION:   IMPORTANT: The configured primary source is ELBOW-1 (ID: 5)")
+            logger.debug("DEBUG_SOURCE_SELECTION:   ELBOW-1 is a passive component - it will inherit CFM from upstream active components")
+            logger.debug("DEBUG_SOURCE_SELECTION:   The actual CFM source should be RF 1-1 (ID: 197) - the active fan component")
             
             if source_comp is not None:
                 # Enhanced debugging for source component in legacy method
-                print(f"DEBUG_LEGACY_SOURCE: Source component found:")
-                print(f"DEBUG_LEGACY_SOURCE:   Type: {type(source_comp)}")
-                print(f"DEBUG_LEGACY_SOURCE:   ID: {getattr(source_comp, 'id', 'None')}")
-                print(f"DEBUG_LEGACY_SOURCE:   Name: {getattr(source_comp, 'name', 'None')}")
-                print(f"DEBUG_LEGACY_SOURCE:   Component type: {getattr(source_comp, 'component_type', 'None')}")
-                print(f"DEBUG_LEGACY_SOURCE:   Noise level: {getattr(source_comp, 'noise_level', 'None')}")
-                print(f"DEBUG_LEGACY_SOURCE:   CFM attribute: {getattr(source_comp, 'cfm', 'None')}")
-                print(f"DEBUG_LEGACY_SOURCE:   Has CFM attr: {hasattr(source_comp, 'cfm')}")
+                logger.debug("DEBUG_LEGACY_SOURCE: Source component found:")
+                logger.debug("DEBUG_LEGACY_SOURCE:   Type: %s", type(source_comp))
+                logger.debug("DEBUG_LEGACY_SOURCE:   ID: %s", getattr(source_comp, 'id', 'None'))
+                logger.debug("DEBUG_LEGACY_SOURCE:   Name: %s", getattr(source_comp, 'name', 'None'))
+                logger.debug("DEBUG_LEGACY_SOURCE:   Component type: %s", getattr(source_comp, 'component_type', 'None'))
+                logger.debug("DEBUG_LEGACY_SOURCE:   Noise level: %s", getattr(source_comp, 'noise_level', 'None'))
+                logger.debug("DEBUG_LEGACY_SOURCE:   CFM attribute: %s", getattr(source_comp, 'cfm', 'None'))
+                logger.debug("DEBUG_LEGACY_SOURCE:   Has CFM attr: %s", hasattr(source_comp, 'cfm'))
                 
                 # Try to refresh the object from database
                 try:
                     session.refresh(source_comp)
-                    print(f"DEBUG_LEGACY_SOURCE: After refresh - CFM: {getattr(source_comp, 'cfm', 'None')}")
+                    logger.debug("DEBUG_LEGACY_SOURCE: After refresh - CFM: %s", getattr(source_comp, 'cfm', 'None'))
                 except Exception as e:
-                    print(f"DEBUG_LEGACY_SOURCE: Could not refresh object: {e}")
+                    logger.debug("DEBUG_LEGACY_SOURCE: Could not refresh object: %s", e)
                 
                 # Try direct database query
                 try:
                     from models.hvac import HVACComponent
                     db_comp = session.query(HVACComponent).filter(HVACComponent.id == source_comp.id).first()
                     if db_comp:
-                        print(f"DEBUG_LEGACY_SOURCE: Direct DB query - CFM: {db_comp.cfm}")
-                        print(f"DEBUG_LEGACY_SOURCE: Direct DB query - Component name: {db_comp.name}")
-                        print(f"DEBUG_LEGACY_SOURCE: Direct DB query - Component type: {db_comp.component_type}")
-                        print(f"DEBUG_LEGACY_SOURCE: Direct DB query - All CFM-related fields:")
-                        print(f"DEBUG_LEGACY_SOURCE:   cfm: {db_comp.cfm}")
-                        print(f"DEBUG_LEGACY_SOURCE:   airflow_cfm: {getattr(db_comp, 'airflow_cfm', 'No airflow_cfm field')}")
-                        print(f"DEBUG_LEGACY_SOURCE:   flow_rate: {getattr(db_comp, 'flow_rate', 'No flow_rate field')}")
+                        logger.debug("DEBUG_LEGACY_SOURCE: Direct DB query - CFM: %s", db_comp.cfm)
+                        logger.debug("DEBUG_LEGACY_SOURCE: Direct DB query - Component name: %s", db_comp.name)
+                        logger.debug("DEBUG_LEGACY_SOURCE: Direct DB query - Component type: %s", db_comp.component_type)
+                        logger.debug("DEBUG_LEGACY_SOURCE: Direct DB query - All CFM-related fields:")
+                        logger.debug("DEBUG_LEGACY_SOURCE:   cfm: %s", db_comp.cfm)
+                        logger.debug("DEBUG_LEGACY_SOURCE:   airflow_cfm: %s", getattr(db_comp, 'airflow_cfm', 'No airflow_cfm field'))
+                        logger.debug("DEBUG_LEGACY_SOURCE:   flow_rate: %s", getattr(db_comp, 'flow_rate', 'No flow_rate field'))
                     else:
-                        print(f"DEBUG_LEGACY_SOURCE: Direct DB query - Component not found")
+                        logger.debug("DEBUG_LEGACY_SOURCE: Direct DB query - Component not found")
                 except Exception as e:
-                    print(f"DEBUG_LEGACY_SOURCE: Direct DB query failed: {e}")
+                    logger.debug("DEBUG_LEGACY_SOURCE: Direct DB query failed: %s", e)
                 
                 # Seed from component; attempt to enrich with Mechanical Unit spectrum by matching
                 if self.debug_export_enabled:
                     try:
-                        print("DEBUG: Source component present:", {
-                            'id': getattr(source_comp, 'id', None),
-                            'type': getattr(source_comp, 'component_type', None),
-                            'noise_level': getattr(source_comp, 'noise_level', None),
-                            'cfm': getattr(source_comp, 'cfm', None),  # Add CFM to debug output
-                        })
+                        logger.debug("DEBUG: Source component present: %s", {'id': getattr(source_comp, 'id', None), 'type': getattr(source_comp, 'component_type', None), 'noise_level': getattr(source_comp, 'noise_level', None), 'cfm': getattr(source_comp, 'cfm', None)})
                     except Exception:
                         pass
                 
@@ -846,14 +844,14 @@ class HVACPathCalculator:
                 passive_components = ['elbow', 'junction', 'tee', 'reducer', 'damper', 'silencer']
                 is_passive = source_type.lower() in passive_components
                 
-                print(f"DEBUG_LEGACY_SOURCE: Component analysis:")
-                print(f"DEBUG_LEGACY_SOURCE:   Component type: {source_type}")
-                print(f"DEBUG_LEGACY_SOURCE:   Is passive component: {is_passive}")
-                print(f"DEBUG_LEGACY_SOURCE:   Original CFM: {source_cfm}")
+                logger.debug("DEBUG_LEGACY_SOURCE: Component analysis:")
+                logger.debug("DEBUG_LEGACY_SOURCE:   Component type: %s", source_type)
+                logger.debug("DEBUG_LEGACY_SOURCE:   Is passive component: %s", is_passive)
+                logger.debug("DEBUG_LEGACY_SOURCE:   Original CFM: %s", source_cfm)
                 
                 if is_passive and (source_cfm is None or source_cfm == 0):
                     # For passive components, find upstream active component
-                    print(f"DEBUG_LEGACY_SOURCE: Passive component detected - finding upstream active component")
+                    logger.debug("DEBUG_LEGACY_SOURCE: Passive component detected - finding upstream active component")
                     
                     # Look for active components in the path segments
                     active_cfm = None
@@ -867,26 +865,26 @@ class HVACPathCalculator:
                             active_components = ['fan', 'ahu', 'unit', 'blower', 'compressor']
                             is_active = from_type.lower() in active_components
                             
-                            print(f"DEBUG_LEGACY_SOURCE:   Checking component {getattr(from_comp, 'id', 'unknown')} ({from_type}): CFM={from_cfm}, Active={is_active}")
+                            logger.debug("DEBUG_LEGACY_SOURCE:   Checking component %s (%s): CFM=%s, Active=%s", getattr(from_comp, 'id', 'unknown'), from_type, from_cfm, is_active)
                             
                             if is_active and from_cfm and from_cfm > 0:
                                 active_cfm = from_cfm
-                                print(f"DEBUG_LEGACY_SOURCE:   Found active component with CFM: {active_cfm}")
+                                logger.debug("DEBUG_LEGACY_SOURCE:   Found active component with CFM: %s", active_cfm)
                                 break
                     
                     if active_cfm:
                         source_cfm = active_cfm
-                        print(f"DEBUG_LEGACY_SOURCE:   Using inherited CFM from active component: {source_cfm}")
+                        logger.debug("DEBUG_LEGACY_SOURCE:   Using inherited CFM from active component: %s", source_cfm)
                     else:
                         # Emit explicit warning and fall back to conservative default
                         try:
                             from .hvac_constants import DEFAULT_CFM_FALLBACK as _DEFAULT_CFM
                         except Exception:
                             _DEFAULT_CFM = 500.0
-                        print(f"===== [PATH CALCULATOR] WARNING | Passive source has no upstream active CFM; falling back to default {float(_DEFAULT_CFM):.1f} CFM =====")
+                        logger.warning("Passive source has no upstream active CFM; falling back to default %.1f CFM", float(_DEFAULT_CFM))
                         source_cfm = source_cfm or _DEFAULT_CFM
                 
-                print(f"DEBUG_LEGACY_SOURCE: Final CFM value: {source_cfm}")
+                logger.debug("DEBUG_LEGACY_SOURCE: Final CFM value: %s", source_cfm)
                 
                 path_data['source_component'] = {
                     'component_type': source_comp.component_type,
@@ -895,11 +893,11 @@ class HVACPathCalculator:
                 }
                 
                 # Debug the source component data structure
-                print(f"DEBUG_LEGACY_SOURCE_DATA: Created source_component data:")
-                print(f"DEBUG_LEGACY_SOURCE_DATA:   Keys: {list(path_data['source_component'].keys())}")
-                print(f"DEBUG_LEGACY_SOURCE_DATA:   Full data: {path_data['source_component']}")
-                print(f"DEBUG_LEGACY_SOURCE_DATA:   flow_rate value: {path_data['source_component']['flow_rate']}")
-                print(f"DEBUG_LEGACY_SOURCE_DATA:   flow_rate type: {type(path_data['source_component']['flow_rate'])}")
+                logger.debug("DEBUG_LEGACY_SOURCE_DATA: Created source_component data:")
+                logger.debug("DEBUG_LEGACY_SOURCE_DATA:   Keys: %s", list(path_data['source_component'].keys()))
+                logger.debug("DEBUG_LEGACY_SOURCE_DATA:   Full data: %s", path_data['source_component'])
+                logger.debug("DEBUG_LEGACY_SOURCE_DATA:   flow_rate value: %s", path_data['source_component']['flow_rate'])
+                logger.debug("DEBUG_LEGACY_SOURCE_DATA:   flow_rate type: %s", type(path_data['source_component']['flow_rate']))
                 try:
                     unit = self.resolve_source_unit(hvac_path, source_comp)
                 except Exception:
@@ -913,16 +911,16 @@ class HVACPathCalculator:
                             unit, path_pt, src_pref
                         )
                         if self.debug_export_enabled:
-                            print(f"DEBUG: MU '{unit.name}' band origin:", origin, 'has_bands=', bool(octave_bands))
+                            logger.debug("DEBUG: MU '%s' band origin: %s has_bands= %s", unit.name, origin, bool(octave_bands))
                         path_data['source_component']['octave_band_levels'] = octave_bands
                         if origin:
                             path_data['source_component']['spectrum_origin'] = origin
                         bands_set = bool(octave_bands)
                         if self.debug_export_enabled:
-                            print(f"DEBUG: Enriched source from matched Mechanical Unit '{unit.name}' with bands: {octave_bands}")
+                            logger.debug("DEBUG: Enriched source from matched Mechanical Unit '%s' with bands: %s", unit.name, octave_bands)
                     except Exception as e:
                         if self.debug_export_enabled:
-                            print(f"DEBUG: Failed to enrich source with Mechanical Unit bands: {e}")
+                            logger.debug("DEBUG: Failed to enrich source with Mechanical Unit bands: %s", e)
                 # Fallback: if primary source had no MU bands, try the first segment's from_component (likely the fan)
                 if not bands_set:
                     try:
@@ -930,11 +928,7 @@ class HVACPathCalculator:
                         from_comp = getattr(first_seg, 'from_component', None) if first_seg else None
                         if from_comp is not None:
                             if self.debug_export_enabled:
-                                print("DEBUG: Fallback to first segment's from_component for MU bands:", {
-                                    'id': getattr(from_comp, 'id', None),
-                                    'type': getattr(from_comp, 'component_type', None),
-                                    'name': getattr(from_comp, 'name', None),
-                                })
+                                logger.debug("DEBUG: Fallback to first segment's from_component for MU bands: %s", {'id': getattr(from_comp, 'id', None), 'type': getattr(from_comp, 'component_type', None), 'name': getattr(from_comp, 'name', None)})
                             mu2 = self.find_matching_mechanical_unit(from_comp, getattr(hvac_path, 'project_id', self.project_id))
                             if mu2 is not None:
                                 bands2, origin2 = mechanical_unit_spectrum_for_path(
@@ -943,7 +937,7 @@ class HVACPathCalculator:
                                 if bands2:
                                     # Preserve the original CFM value when overwriting with mechanical unit data
                                     original_cfm = path_data['source_component'].get('flow_rate', None)
-                                    print(f"DEBUG_LEGACY_OVERWRITE: Preserving CFM value: {original_cfm}")
+                                    logger.debug("DEBUG_LEGACY_OVERWRITE: Preserving CFM value: %s", original_cfm)
                                     
                                     path_data['source_component'] = {
                                         'component_type': getattr(mu2, 'unit_type', None) or 'unit',
@@ -954,10 +948,10 @@ class HVACPathCalculator:
                                     if origin2:
                                         path_data['source_component']['spectrum_origin'] = origin2
                                     if self.debug_export_enabled:
-                                        print(f"DEBUG: Fallback MU match '{mu2.name}' provided bands: {bands2}")
+                                        logger.debug("DEBUG: Fallback MU match '%s' provided bands: %s", mu2.name, bands2)
                     except Exception as e:
                         if self.debug_export_enabled:
-                            print("DEBUG: Fallback MU band extraction failed:", e)
+                            logger.debug("DEBUG: Fallback MU band extraction failed: %s", e)
             else:
                 # 1) The library unit picked as this path's source, if any
                 unit = self.resolve_source_unit(hvac_path, None)
@@ -985,7 +979,7 @@ class HVACPathCalculator:
                         unit, path_pt, mu_pref
                     )
                     if self.debug_export_enabled:
-                        print(f"DEBUG: MU '{unit.name}' band origin:", origin, 'has_bands=', bool(octave_bands))
+                        logger.debug("DEBUG: MU '%s' band origin: %s has_bands= %s", unit.name, origin, bool(octave_bands))
                     
                     # Do not derive A-weighted level from spectrum here; the engine uses the spectrum directly
                     noise_level = getattr(unit, 'base_noise_dba', None)
@@ -1000,9 +994,9 @@ class HVACPathCalculator:
                     
                     if self.debug_export_enabled:
                         noise_str = f"{float(noise_level):.1f} dB(A)" if isinstance(noise_level, (int, float)) else "n/a"
-                        print(f"DEBUG: Using mechanical unit '{unit.name}' as source with {noise_str}")
+                        logger.debug("DEBUG: Using mechanical unit '%s' as source with %s", unit.name, noise_str)
                         if octave_bands:
-                            print(f"DEBUG: Octave bands: {octave_bands}")
+                            logger.debug("DEBUG: Octave bands: %s", octave_bands)
                 else:
                     # 3) Fallback to first segment's from_component base noise level (no spectrum)
                     first_segment = segments[0]
@@ -1010,45 +1004,39 @@ class HVACPathCalculator:
                         comp = first_segment.from_component
                         
                         # Enhanced debugging for fallback source component in legacy method
-                        print(f"DEBUG_LEGACY_FALLBACK: Fallback source component found:")
-                        print(f"DEBUG_LEGACY_FALLBACK:   Type: {type(comp)}")
-                        print(f"DEBUG_LEGACY_FALLBACK:   ID: {getattr(comp, 'id', 'None')}")
-                        print(f"DEBUG_LEGACY_FALLBACK:   Name: {getattr(comp, 'name', 'None')}")
-                        print(f"DEBUG_LEGACY_FALLBACK:   Component type: {getattr(comp, 'component_type', 'None')}")
-                        print(f"DEBUG_LEGACY_FALLBACK:   Noise level: {getattr(comp, 'noise_level', 'None')}")
-                        print(f"DEBUG_LEGACY_FALLBACK:   CFM attribute: {getattr(comp, 'cfm', 'None')}")
-                        print(f"DEBUG_LEGACY_FALLBACK:   Has CFM attr: {hasattr(comp, 'cfm')}")
+                        logger.debug("DEBUG_LEGACY_FALLBACK: Fallback source component found:")
+                        logger.debug("DEBUG_LEGACY_FALLBACK:   Type: %s", type(comp))
+                        logger.debug("DEBUG_LEGACY_FALLBACK:   ID: %s", getattr(comp, 'id', 'None'))
+                        logger.debug("DEBUG_LEGACY_FALLBACK:   Name: %s", getattr(comp, 'name', 'None'))
+                        logger.debug("DEBUG_LEGACY_FALLBACK:   Component type: %s", getattr(comp, 'component_type', 'None'))
+                        logger.debug("DEBUG_LEGACY_FALLBACK:   Noise level: %s", getattr(comp, 'noise_level', 'None'))
+                        logger.debug("DEBUG_LEGACY_FALLBACK:   CFM attribute: %s", getattr(comp, 'cfm', 'None'))
+                        logger.debug("DEBUG_LEGACY_FALLBACK:   Has CFM attr: %s", hasattr(comp, 'cfm'))
                         
                         # Try to refresh the object from database
                         try:
                             session.refresh(comp)
-                            print(f"DEBUG_LEGACY_FALLBACK: After refresh - CFM: {getattr(comp, 'cfm', 'None')}")
+                            logger.debug("DEBUG_LEGACY_FALLBACK: After refresh - CFM: %s", getattr(comp, 'cfm', 'None'))
                         except Exception as e:
-                            print(f"DEBUG_LEGACY_FALLBACK: Could not refresh object: {e}")
+                            logger.debug("DEBUG_LEGACY_FALLBACK: Could not refresh object: %s", e)
                         
                         # Try direct database query
                         try:
                             from models.hvac import HVACComponent
                             db_comp = session.query(HVACComponent).filter(HVACComponent.id == comp.id).first()
                             if db_comp:
-                                print(f"DEBUG_LEGACY_FALLBACK: Direct DB query - CFM: {db_comp.cfm}")
+                                logger.debug("DEBUG_LEGACY_FALLBACK: Direct DB query - CFM: %s", db_comp.cfm)
                             else:
-                                print(f"DEBUG_LEGACY_FALLBACK: Direct DB query - Component not found")
+                                logger.debug("DEBUG_LEGACY_FALLBACK: Direct DB query - Component not found")
                         except Exception as e:
-                            print(f"DEBUG_LEGACY_FALLBACK: Direct DB query failed: {e}")
+                            logger.debug("DEBUG_LEGACY_FALLBACK: Direct DB query failed: %s", e)
                         
                         if self.debug_export_enabled:
-                            print("DEBUG: No linked/matched MU. Using from_component as source:", {
-                                'comp_id': getattr(comp, 'id', None),
-                                'name': getattr(comp, 'name', None),
-                                'type': getattr(comp, 'component_type', None),
-                                'noise_level': getattr(comp, 'noise_level', None),
-                                'cfm': getattr(comp, 'cfm', None),  # Add CFM to debug output
-                            })
+                            logger.debug("DEBUG: No linked/matched MU. Using from_component as source: %s", {'comp_id': getattr(comp, 'id', None), 'name': getattr(comp, 'name', None), 'type': getattr(comp, 'component_type', None), 'noise_level': getattr(comp, 'noise_level', None), 'cfm': getattr(comp, 'cfm', None)})
                         
                         # FIXED: Include CFM value in fallback source component data
                         fallback_cfm = getattr(comp, 'cfm', None)
-                        print(f"DEBUG_LEGACY_FALLBACK: Using CFM value: {fallback_cfm}")
+                        logger.debug("DEBUG_LEGACY_FALLBACK: Using CFM value: %s", fallback_cfm)
                         
                         path_data['source_component'] = {
                             'component_type': comp.component_type,
@@ -1086,7 +1074,7 @@ class HVACPathCalculator:
                 path_data['segments'] = inject_silencer_elements(path_data['segments'], hvac_path, session)
             except Exception as sil_e:
                 if self.debug_export_enabled:
-                    print(f"DEBUG: Silencer injection failed: {sil_e}")
+                    logger.debug("DEBUG: Silencer injection failed: %s", sil_e)
             
             # Add validation and debug export
             try:
@@ -1096,14 +1084,14 @@ class HVACPathCalculator:
                 path_data['validation_result'] = range_validation
                 
                 if self.debug_export_enabled and range_validation.has_messages():
-                    print(f"DEBUG: Path data range validation:")
+                    logger.debug("DEBUG: Path data range validation:")
                     if range_validation.errors:
-                        print(f"  Errors: {range_validation.errors}")
+                        logger.debug("  Errors: %s", range_validation.errors)
                     if range_validation.warnings:
-                        print(f"  Warnings: {range_validation.warnings}")
+                        logger.debug("  Warnings: %s", range_validation.warnings)
             except Exception as e:
                 if self.debug_export_enabled:
-                    print(f"DEBUG: Range validation failed: {e}")
+                    logger.debug("DEBUG: Range validation failed: %s", e)
             
             # Do NOT require octave-band spectrum; engine can estimate from dBA.
             # Ensure at least a fallback A-weighted level is present.
@@ -1128,18 +1116,18 @@ class HVACPathCalculator:
                 self._export_enhanced_debug_data(hvac_path, path_data)
             
             # Final debugging of path_data before return
-            print(f"DEBUG_LEGACY_FINAL: Final path_data before return:")
-            print(f"DEBUG_LEGACY_FINAL:   path_data keys: {list(path_data.keys())}")
-            print(f"DEBUG_LEGACY_FINAL:   source_component: {path_data.get('source_component', {})}")
-            print(f"DEBUG_LEGACY_FINAL:   source_component keys: {list(path_data.get('source_component', {}).keys())}")
-            print(f"DEBUG_LEGACY_FINAL:   source_component flow_rate: {path_data.get('source_component', {}).get('flow_rate', 'None')}")
-            print(f"DEBUG_LEGACY_FINAL:   segments count: {len(path_data.get('segments', []))}")
+            logger.debug("DEBUG_LEGACY_FINAL: Final path_data before return:")
+            logger.debug("DEBUG_LEGACY_FINAL:   path_data keys: %s", list(path_data.keys()))
+            logger.debug("DEBUG_LEGACY_FINAL:   source_component: %s", path_data.get('source_component', {}))
+            logger.debug("DEBUG_LEGACY_FINAL:   source_component keys: %s", list(path_data.get('source_component', {}).keys()))
+            logger.debug("DEBUG_LEGACY_FINAL:   source_component flow_rate: %s", path_data.get('source_component', {}).get('flow_rate', 'None'))
+            logger.debug("DEBUG_LEGACY_FINAL:   segments count: %s", len(path_data.get('segments', [])))
             
             return path_data
             
         except Exception as e:
             if self.debug_export_enabled:
-                print(f"DEBUG: Session-based path data building failed: {e}")
+                logger.debug("DEBUG: Session-based path data building failed: %s", e)
             return None
 
     def _build_path_data_fallback(self, hvac_path: HVACPath) -> Optional[Dict]:
@@ -1271,7 +1259,7 @@ class HVACPathCalculator:
                 upstream_flow = flow
             segment_data_list.append(segment_data)
             if self.debug_export_enabled:
-                print(f"DEBUG_FLOW_PROPAGATION:   Segment {i+1}: flow={flow} CFM ({flow_source})")
+                logger.debug("DEBUG_FLOW_PROPAGATION:   Segment %s: flow=%s CFM (%s)", i + 1, flow, flow_source)
 
         # Supply flow should not rise along a path; flag it so the user can check the entered values.
         flows = [sd.get('flow_rate') or 0.0 for sd in segment_data_list if sd]
@@ -1297,16 +1285,16 @@ class HVACPathCalculator:
     def _build_segment_data(self, segment) -> Dict:
         """Build segment data dictionary from segment object with comprehensive debugging"""
         if self.debug_export_enabled:
-            print(f"\nDEBUG_BUILD_SEG: Building segment data for segment ID {getattr(segment, 'id', 'unknown')}")
-            print(f"DEBUG_BUILD_SEG: Raw segment attributes:")
-            print(f"DEBUG_BUILD_SEG:   length = {getattr(segment, 'length', 'missing')}")
-            print(f"DEBUG_BUILD_SEG:   duct_width = {getattr(segment, 'duct_width', 'missing')}")
-            print(f"DEBUG_BUILD_SEG:   duct_height = {getattr(segment, 'duct_height', 'missing')}")
-            print(f"DEBUG_BUILD_SEG:   diameter = {getattr(segment, 'diameter', 'missing')}")
-            print(f"DEBUG_BUILD_SEG:   duct_shape = {getattr(segment, 'duct_shape', 'missing')}")
-            print(f"DEBUG_BUILD_SEG:   duct_type = {getattr(segment, 'duct_type', 'missing')}")
-            print(f"DEBUG_BUILD_SEG:   flow_rate = {getattr(segment, 'flow_rate', 'missing')}")
-            print(f"DEBUG_BUILD_SEG:   segment_order = {getattr(segment, 'segment_order', 'missing')}")
+            logger.debug("\nDEBUG_BUILD_SEG: Building segment data for segment ID %s", getattr(segment, 'id', 'unknown'))
+            logger.debug("DEBUG_BUILD_SEG: Raw segment attributes:")
+            logger.debug("DEBUG_BUILD_SEG:   length = %s", getattr(segment, 'length', 'missing'))
+            logger.debug("DEBUG_BUILD_SEG:   duct_width = %s", getattr(segment, 'duct_width', 'missing'))
+            logger.debug("DEBUG_BUILD_SEG:   duct_height = %s", getattr(segment, 'duct_height', 'missing'))
+            logger.debug("DEBUG_BUILD_SEG:   diameter = %s", getattr(segment, 'diameter', 'missing'))
+            logger.debug("DEBUG_BUILD_SEG:   duct_shape = %s", getattr(segment, 'duct_shape', 'missing'))
+            logger.debug("DEBUG_BUILD_SEG:   duct_type = %s", getattr(segment, 'duct_type', 'missing'))
+            logger.debug("DEBUG_BUILD_SEG:   flow_rate = %s", getattr(segment, 'flow_rate', 'missing'))
+            logger.debug("DEBUG_BUILD_SEG:   segment_order = %s", getattr(segment, 'segment_order', 'missing'))
         
         segment_data = {
             'length': segment.length or 0,
@@ -1321,12 +1309,12 @@ class HVACPathCalculator:
         }
         
         if self.debug_export_enabled:
-            print(f"DEBUG_BUILD_SEG: Built segment data:")
-            print(f"DEBUG_BUILD_SEG:   length = {segment_data['length']}")
-            print(f"DEBUG_BUILD_SEG:   duct_width = {segment_data['duct_width']}")
-            print(f"DEBUG_BUILD_SEG:   duct_height = {segment_data['duct_height']}")
-            print(f"DEBUG_BUILD_SEG:   diameter = {segment_data.get('diameter', 0)}")
-            print(f"DEBUG_BUILD_SEG:   duct_shape = {segment_data['duct_shape']}")
+            logger.debug("DEBUG_BUILD_SEG: Built segment data:")
+            logger.debug("DEBUG_BUILD_SEG:   length = %s", segment_data['length'])
+            logger.debug("DEBUG_BUILD_SEG:   duct_width = %s", segment_data['duct_width'])
+            logger.debug("DEBUG_BUILD_SEG:   duct_height = %s", segment_data['duct_height'])
+            logger.debug("DEBUG_BUILD_SEG:   diameter = %s", segment_data.get('diameter', 0))
+            logger.debug("DEBUG_BUILD_SEG:   duct_shape = %s", segment_data['duct_shape'])
         
         # Calculate flow data with CFM priority
         try:
@@ -1355,11 +1343,11 @@ class HVACPathCalculator:
             
             # Debug CFM assignment in segment data builder
             if self.debug_export_enabled:
-                print(f"DEBUG_BUILD_SEG: Segment {getattr(segment, 'id', 'unknown')} CFM assignment:")
-                print(f"DEBUG_BUILD_SEG:   Raw segment.flow_rate: {getattr(segment, 'flow_rate', 'None')}")
-                print(f"DEBUG_BUILD_SEG:   Calculated from area×velocity: {area_ft2 * DEFAULT_FLOW_VELOCITY_FPM}")
-                print(f"DEBUG_BUILD_SEG:   CFM source: {cfm_source}")
-                print(f"DEBUG_BUILD_SEG:   Final segment CFM: {segment_cfm}")
+                logger.debug("DEBUG_BUILD_SEG: Segment %s CFM assignment:", getattr(segment, 'id', 'unknown'))
+                logger.debug("DEBUG_BUILD_SEG:   Raw segment.flow_rate: %s", getattr(segment, 'flow_rate', 'None'))
+                logger.debug("DEBUG_BUILD_SEG:   Calculated from area×velocity: %s", area_ft2 * DEFAULT_FLOW_VELOCITY_FPM)
+                logger.debug("DEBUG_BUILD_SEG:   CFM source: %s", cfm_source)
+                logger.debug("DEBUG_BUILD_SEG:   Final segment CFM: %s", segment_cfm)
             
             # Calculate velocity from CFM and area
             if area_ft2 > 0:
@@ -1370,18 +1358,18 @@ class HVACPathCalculator:
                 segment_data['flow_velocity_ft_s'] = DEFAULT_FLOW_VELOCITY_FPM / 60
 
             if self.debug_export_enabled:
-                print(f"DEBUG_BUILD_SEG:   flow_velocity = {segment_data['flow_velocity']:.1f} fpm")
-                print(f"DEBUG_BUILD_SEG:   flow_velocity_ft_s = {segment_data['flow_velocity_ft_s']:.3f} ft/s")
+                logger.debug("DEBUG_BUILD_SEG:   flow_velocity = %.1f fpm", segment_data['flow_velocity'])
+                logger.debug("DEBUG_BUILD_SEG:   flow_velocity_ft_s = %.3f ft/s", segment_data['flow_velocity_ft_s'])
                 
             if self.debug_export_enabled:
-                print(f"DEBUG_BUILD_SEG: Flow calculations:")
-                print(f"DEBUG_BUILD_SEG:   area_ft2 = {area_ft2}")
-                print(f"DEBUG_BUILD_SEG:   segment_cfm = {segment_cfm}")
-                print(f"DEBUG_BUILD_SEG:   flow_velocity = {segment_data['flow_velocity']}")
+                logger.debug("DEBUG_BUILD_SEG: Flow calculations:")
+                logger.debug("DEBUG_BUILD_SEG:   area_ft2 = %s", area_ft2)
+                logger.debug("DEBUG_BUILD_SEG:   segment_cfm = %s", segment_cfm)
+                logger.debug("DEBUG_BUILD_SEG:   flow_velocity = %s", segment_data['flow_velocity'])
                 
         except Exception as e:
             if self.debug_export_enabled:
-                print(f"DEBUG_BUILD_SEG: Error in flow calculations: {e}")
+                logger.debug("DEBUG_BUILD_SEG: Error in flow calculations: %s", e)
             segment_data['flow_rate'] = DEFAULT_CFM_FALLBACK
             segment_data['flow_velocity'] = DEFAULT_FLOW_VELOCITY_FPM
         
@@ -1411,45 +1399,45 @@ class HVACPathCalculator:
                 elbow_comp = to_comp
             
             if elbow_comp:
-                print(f"═══════════════════════════════════════════════════════")
-                print(f"DEBUG_ELBOW_LINING: Extracting elbow properties from component")
-                print(f"DEBUG_ELBOW_LINING:   Component ID: {getattr(elbow_comp, 'id', 'unknown')}")
-                print(f"DEBUG_ELBOW_LINING:   Component name: {getattr(elbow_comp, 'name', 'unknown')}")
-                print(f"DEBUG_ELBOW_LINING:   Component type: {getattr(elbow_comp, 'component_type', 'unknown')}")
+                logger.debug("═══════════════════════════════════════════════════════")
+                logger.debug("DEBUG_ELBOW_LINING: Extracting elbow properties from component")
+                logger.debug("DEBUG_ELBOW_LINING:   Component ID: %s", getattr(elbow_comp, 'id', 'unknown'))
+                logger.debug("DEBUG_ELBOW_LINING:   Component name: %s", getattr(elbow_comp, 'name', 'unknown'))
+                logger.debug("DEBUG_ELBOW_LINING:   Component type: %s", getattr(elbow_comp, 'component_type', 'unknown'))
                 
                 # Get lining thickness
                 lining = getattr(elbow_comp, 'lining_thickness', None)
-                print(f"DEBUG_ELBOW_LINING:   Raw lining_thickness value: {lining}")
+                logger.debug("DEBUG_ELBOW_LINING:   Raw lining_thickness value: %s", lining)
                 
                 if lining and lining > 0:
                     segment_data['lining_thickness'] = lining
-                    print(f"DEBUG_ELBOW_LINING:   ✓ LINING APPLIED: {lining} inches")
-                    print(f"DEBUG_ELBOW_LINING:   ✓ Overriding segment_data['lining_thickness'] with component value")
+                    logger.debug("DEBUG_ELBOW_LINING:   ✓ LINING APPLIED: %s inches", lining)
+                    logger.debug("DEBUG_ELBOW_LINING:   ✓ Overriding segment_data['lining_thickness'] with component value")
                 else:
-                    print(f"DEBUG_ELBOW_LINING:   ✗ NO LINING: value is {lining}")
+                    logger.debug("DEBUG_ELBOW_LINING:   ✗ NO LINING: value is %s", lining)
                 
                 # Get turning vane properties
                 has_vanes = getattr(elbow_comp, 'has_turning_vanes', False)
-                print(f"DEBUG_ELBOW_LINING:   has_turning_vanes: {has_vanes}")
+                logger.debug("DEBUG_ELBOW_LINING:   has_turning_vanes: %s", has_vanes)
                 
                 if has_vanes:
                     segment_data['vane_chord_length'] = getattr(elbow_comp, 'vane_chord_length', 0)
                     segment_data['num_vanes'] = getattr(elbow_comp, 'num_vanes', 0)
                     segment_data['pressure_drop'] = getattr(elbow_comp, 'pressure_drop', None)
-                    print(f"DEBUG_ELBOW_LINING:   ✓ TURNING VANES: chord={segment_data.get('vane_chord_length')} in, num={segment_data.get('num_vanes')}")
+                    logger.debug("DEBUG_ELBOW_LINING:   ✓ TURNING VANES: chord=%s in, num=%s", segment_data.get('vane_chord_length'), segment_data.get('num_vanes'))
                 else:
-                    print(f"DEBUG_ELBOW_LINING:   ✗ NO TURNING VANES")
+                    logger.debug("DEBUG_ELBOW_LINING:   ✗ NO TURNING VANES")
                 
-                print(f"DEBUG_ELBOW_LINING:   Final segment_data lining: {segment_data.get('lining_thickness', 'NOT SET')}")
-                print(f"═══════════════════════════════════════════════════════")
+                logger.debug("DEBUG_ELBOW_LINING:   Final segment_data lining: %s", segment_data.get('lining_thickness', 'NOT SET'))
+                logger.debug("═══════════════════════════════════════════════════════")
         except Exception as e:
-            print(f"DEBUG_ELBOW_LINING: ✗✗✗ ERROR extracting elbow properties: {e}")
+            logger.warning("Error extracting elbow properties: %s", e)
             import traceback
-            print(f"DEBUG_ELBOW_LINING: Traceback:\n{traceback.format_exc()}")
+            logger.debug("DEBUG_ELBOW_LINING: Traceback:\n%s", traceback.format_exc())
 
         # Derive fitting type
         fitting_types = [f.get('fitting_type', '') for f in segment_data['fittings']]
-        print(f"DEBUG_BUILD_SEG: Fitting types: {fitting_types}")
+        logger.debug("DEBUG_BUILD_SEG: Fitting types: %s", fitting_types)
         inferred_type = None
         specific_type = None
         for ft in fitting_types:
@@ -1460,7 +1448,7 @@ class HVACPathCalculator:
                 inferred_type = 'elbow'
             if 'tee' in lower_ft or 'junction' in lower_ft:
                 inferred_type = inferred_type or 'junction'
-        print(f"DEBUG_BUILD_SEG: Inferred type: {inferred_type}")
+        logger.debug("DEBUG_BUILD_SEG: Inferred type: %s", inferred_type)
         if specific_type:
             segment_data['fitting_type'] = specific_type
         elif inferred_type:
@@ -1493,13 +1481,13 @@ class HVACPathCalculator:
         # Propagate user selection for BRANCH_TAKEOFF_90, if any, from adjacent components
         try:
             branch_choice = None
-            print(f"DEBUG_BUILD_SEG: Branch choice: {branch_choice}")
+            logger.debug("DEBUG_BUILD_SEG: Branch choice: %s", branch_choice)
             if getattr(segment, 'from_component', None):
                 branch_choice = getattr(segment.from_component, 'branch_takeoff_choice', None) or branch_choice
-            print(f"DEBUG_BUILD_SEG: Branch choice: {branch_choice}")
+            logger.debug("DEBUG_BUILD_SEG: Branch choice: %s", branch_choice)
             if getattr(segment, 'to_component', None) and not branch_choice:
                 branch_choice = getattr(segment.to_component, 'branch_takeoff_choice', None) or branch_choice
-            print(f"DEBUG_BUILD_SEG: Branch choice: {branch_choice}")
+            logger.debug("DEBUG_BUILD_SEG: Branch choice: %s", branch_choice)
             if branch_choice:
                 segment_data['branch_takeoff_choice'] = str(branch_choice)
         except Exception:
@@ -1509,8 +1497,8 @@ class HVACPathCalculator:
         try:
             if 'branch_takeoff_choice' in segment_data and segment_data['branch_takeoff_choice']:
                 if self.debug_export_enabled:
-                    print(f"DEBUG_BUILD_SEG: Branch choice: {branch_choice}")
-                    print(f"DEBUG_BUILD_SEG:   branch_takeoff_choice propagated -> {segment_data['branch_takeoff_choice']}")
+                    logger.debug("DEBUG_BUILD_SEG: Branch choice: %s", branch_choice)
+                    logger.debug("DEBUG_BUILD_SEG:   branch_takeoff_choice propagated -> %s", segment_data['branch_takeoff_choice'])
         except Exception:
             pass
 
@@ -1539,9 +1527,7 @@ class HVACPathCalculator:
                 segment_data['junction_branch_shape'] = getattr(takeoff_comp, 'branch_duct_shape', None) or 'rectangular'
                 segment_data['junction_branch_cfm'] = getattr(takeoff_comp, 'branch_cfm', None)
                 if self.debug_export_enabled:
-                    print(f"DEBUG_BUILD_SEG: Explicit branch takeoff dims from component id={getattr(takeoff_comp, 'id', '?')}: "
-                          f"main={segment_data.get('junction_main_width')}x{segment_data.get('junction_main_height')} "
-                          f"branch={segment_data.get('junction_branch_width')}x{segment_data.get('junction_branch_height')}")
+                    logger.debug("DEBUG_BUILD_SEG: Explicit branch takeoff dims from component id=%s: main=%sx%s branch=%sx%s", getattr(takeoff_comp, 'id', '?'), segment_data.get('junction_main_width'), segment_data.get('junction_main_height'), segment_data.get('junction_branch_width'), segment_data.get('junction_branch_height'))
         except Exception:
             pass
 
@@ -1594,7 +1580,7 @@ class HVACPathCalculator:
                 
                 if unit:
                     if debug_enabled:
-                        print(f"DEBUG: Found exact name match: Component '{component.name}' -> Unit '{unit.name}'")
+                        logger.debug("DEBUG: Found exact name match: Component '%s' -> Unit '%s'", component.name, unit.name)
                     return unit
             
             # Try type + capacity matching for source components
@@ -1621,12 +1607,12 @@ class HVACPathCalculator:
                     
                     if units:
                         if debug_enabled:
-                            print(f"DEBUG: Found {len(units)} units of type '{unit_type}' for component type '{component.component_type}'")
+                            logger.debug("DEBUG: Found %s units of type '%s' for component type '%s'", len(units), unit_type, component.component_type)
                         
                         # If only one unit of this type, use it
                         if len(units) == 1:
                             if debug_enabled:
-                                print(f"DEBUG: Single unit match: Component '{component.component_type}' -> Unit '{units[0].name}'")
+                                logger.debug("DEBUG: Single unit match: Component '%s' -> Unit '%s'", component.component_type, units[0].name)
                             return units[0]
                         
                         # If multiple units, try to match by name similarity
@@ -1643,22 +1629,22 @@ class HVACPathCalculator:
                                 
                                 if comp_numbers and unit_numbers and comp_numbers[0] == unit_numbers[0]:
                                     if debug_enabled:
-                                        print(f"DEBUG: Number-based match: Component '{component.name}' -> Unit '{unit.name}'")
+                                        logger.debug("DEBUG: Number-based match: Component '%s' -> Unit '%s'", component.name, unit.name)
                                     return unit
                                 
                                 # Check if unit name is contained in component name or vice versa
                                 if unit_name in component_name or component_name in unit_name:
                                     if debug_enabled:
-                                        print(f"DEBUG: Name similarity match: Component '{component.name}' -> Unit '{unit.name}'")
+                                        logger.debug("DEBUG: Name similarity match: Component '%s' -> Unit '%s'", component.name, unit.name)
                                     return unit
                         
                         # Fallback: return first unit of matching type
                         if debug_enabled:
-                            print(f"DEBUG: Fallback match: Component '{component.component_type}' -> First unit '{units[0].name}'")
+                            logger.debug("DEBUG: Fallback match: Component '%s' -> First unit '%s'", component.component_type, units[0].name)
                         return units[0]
             
             if debug_enabled:
-                print(f"DEBUG: No mechanical unit match found for component '{getattr(component, 'name', 'unnamed')}' type '{getattr(component, 'component_type', 'unknown')}'")
+                logger.debug("DEBUG: No mechanical unit match found for component '%s' type '%s'", getattr(component, 'name', 'unnamed'), getattr(component, 'component_type', 'unknown'))
             
             return None
 
@@ -1692,15 +1678,15 @@ class HVACPathCalculator:
             # Debug logging for segment ordering decisions
             debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             if debug_enabled:
-                print(f"DEBUG: Starting segment ordering for {len(segments)} segments")
-                print(f"DEBUG: Preferred source component ID: {preferred_source_id}")
-                print(f"DEBUG: Explicit element sequence provided: {element_sequence is not None}")
+                logger.debug("DEBUG: Starting segment ordering for %s segments", len(segments))
+                logger.debug("DEBUG: Preferred source component ID: %s", preferred_source_id)
+                logger.debug("DEBUG: Explicit element sequence provided: %s", element_sequence is not None)
                 for i, seg in enumerate(segments):
                     seg_id = getattr(seg, 'id', f'stub_{i}')
                     from_id = getattr(seg, 'from_component_id', None)
                     to_id = getattr(seg, 'to_component_id', None)
                     order = getattr(seg, 'segment_order', 0)
-                    print(f"DEBUG: Segment {seg_id}: {from_id} -> {to_id} (order: {order})")
+                    logger.debug("DEBUG: Segment %s: %s -> %s (order: %s)", seg_id, from_id, to_id, order)
 
             # If an explicit element sequence is provided, use it
             if element_sequence:
@@ -1724,10 +1710,10 @@ class HVACPathCalculator:
                             ordered.append(seg)
                     
                     if debug_enabled:
-                        print(f"DEBUG: Used explicit element sequence, ordered {len(ordered)} segments")
+                        logger.debug("DEBUG: Used explicit element sequence, ordered %s segments", len(ordered))
                         for i, seg in enumerate(ordered):
                             seg_id = getattr(seg, 'id', f'stub_{i}')
-                            print(f"DEBUG: Position {i+1}: Segment {seg_id}")
+                            logger.debug("DEBUG: Position %s: Segment %s", i + 1, seg_id)
                     
                     return ordered
 
@@ -1749,25 +1735,25 @@ class HVACPathCalculator:
             if preferred_source_id and preferred_source_id in from_map:
                 start_comp_id = preferred_source_id
                 if debug_enabled:
-                    print(f"DEBUG: Using preferred source component: {start_comp_id}")
+                    logger.debug("DEBUG: Using preferred source component: %s", start_comp_id)
             else:
                 # A 'from' that is never a 'to' is a likely source
                 candidates = [fcid for fcid in from_map.keys() if fcid not in to_set]
                 if candidates:
                     start_comp_id = candidates[0]
                     if debug_enabled:
-                        print(f"DEBUG: Found source candidates: {candidates}, using: {start_comp_id}")
+                        logger.debug("DEBUG: Found source candidates: %s, using: %s", candidates, start_comp_id)
                 else:
                     # Fallback: choose the lowest segment_order's from_component
                     try:
                         first_seg = sorted(segments, key=lambda s: getattr(s, 'segment_order', 0))[0]
                         start_comp_id = getattr(first_seg, 'from_component_id', None)
                         if debug_enabled:
-                            print(f"DEBUG: Using fallback source from first segment: {start_comp_id}")
+                            logger.debug("DEBUG: Using fallback source from first segment: %s", start_comp_id)
                     except Exception:
                         start_comp_id = None
                         if debug_enabled:
-                            print("DEBUG: Could not determine source component")
+                            logger.debug("DEBUG: Could not determine source component")
 
             # Traverse chain
             ordered: List[HVACSegment] = []
@@ -1781,40 +1767,40 @@ class HVACPathCalculator:
                 seg = from_map.get(current)
                 if seg is None:
                     if debug_enabled:
-                        print(f"DEBUG: No segment found from component {current}, stopping traversal")
+                        logger.debug("DEBUG: No segment found from component %s, stopping traversal", current)
                     break
                 seg_id = getattr(seg, 'id', f'stub_{len(ordered)}')
                 if seg_id in visited:
                     # Loop detected
                     if debug_enabled:
-                        print(f"DEBUG: Loop detected at segment {seg_id}, stopping traversal")
+                        logger.debug("DEBUG: Loop detected at segment %s, stopping traversal", seg_id)
                     break
                 ordered.append(seg)
                 visited.add(seg_id)
                 current = getattr(seg, 'to_component_id', None)
                 if debug_enabled:
-                    print(f"DEBUG: Added segment {seg_id} to position {len(ordered)}, next component: {current}")
+                    logger.debug("DEBUG: Added segment %s to position %s, next component: %s", seg_id, len(ordered), current)
 
             # If traversal did not include all segments, append remaining by existing order
             if len(ordered) < len(segments):
                 remaining = [s for s in sorted(segments, key=lambda s: getattr(s, 'segment_order', 0)) if getattr(s, 'id', id(s)) not in visited]
                 ordered.extend(remaining)
                 if debug_enabled:
-                    print(f"DEBUG: Added {len(remaining)} remaining segments by stored order")
+                    logger.debug("DEBUG: Added %s remaining segments by stored order", len(remaining))
 
             # Debug final ordering
             if debug_enabled:
-                print("DEBUG: Final segment ordering:")
+                logger.debug("DEBUG: Final segment ordering:")
                 for i, seg in enumerate(ordered):
                     seg_id = getattr(seg, 'id', f'stub_{i}')
                     from_id = getattr(seg, 'from_component_id', None)
                     to_id = getattr(seg, 'to_component_id', None)
-                    print(f"DEBUG: Position {i+1}: Segment {seg_id}: {from_id} -> {to_id}")
+                    logger.debug("DEBUG: Position %s: Segment %s: %s -> %s", i + 1, seg_id, from_id, to_id)
 
             return ordered if ordered else list(sorted(segments, key=lambda s: getattr(s, 'segment_order', 0)))
         except Exception as e:
             if env_flag('HVAC_DEBUG_EXPORT'):
-                print(f"DEBUG: Segment ordering failed with error: {e}, falling back to stored order")
+                logger.debug("DEBUG: Segment ordering failed with error: %s, falling back to stored order", e)
             return list(sorted(segments, key=lambda s: getattr(s, 'segment_order', 0)))
     
     def _order_segments_by_connectivity(self, segments: List[HVACSegment], preferred_source_component_id: Optional[int] = None) -> List[HVACSegment]:
@@ -1931,10 +1917,10 @@ class HVACPathCalculator:
             with open(filepath, 'w', encoding='utf-8') as f:
                 json.dump(debug_data, f, indent=2, default=str)
             
-            print(f"DEBUG: Enhanced debug data exported to: {filepath}")
+            logger.debug("DEBUG: Enhanced debug data exported to: %s", filepath)
             
         except Exception as e:
-            print(f"DEBUG: Enhanced debug export failed: {e}")
+            logger.warning("Enhanced debug export failed: %s", e)
     
     def generate_debug_report(self, path_id: int) -> Dict[str, Any]:
         """Generate comprehensive debug report for a path"""
@@ -2138,7 +2124,7 @@ class HVACPathCalculator:
                     writer.writerow(row)
         except Exception as ex:
             # Don't break main flow on debug export failures
-            print(f"DEBUG_EXPORT: Exception during export for path {getattr(hvac_path, 'id', '?')}: {ex}")
+            logger.warning("Exception during export for path %s: %s", getattr(hvac_path, 'id', '?'), ex)
     
     def update_segment_properties(self, segment_id: int, properties: Dict) -> bool:
         """
@@ -2190,7 +2176,7 @@ class HVACPathCalculator:
                     session.close()
                 except Exception:
                     pass
-            print(f"Error updating segment properties: {e}")
+            logger.error("Error updating segment properties: %s", e)
             return False
     
     def add_segment_fitting(self, segment_id: int, fitting_type: str, position: float = 0.0) -> bool:
@@ -2244,7 +2230,7 @@ class HVACPathCalculator:
                     session.close()
                 except Exception:
                     pass
-            print(f"Error adding segment fitting: {e}")
+            logger.error("Error adding segment fitting: %s", e)
             return False
     
     def get_path_summary(self, project_id: int) -> Dict:
@@ -2304,7 +2290,7 @@ class HVACPathCalculator:
                     session.close()
             except Exception:
                 pass
-            print(f"Error getting path summary: {e}")
+            logger.error("Error getting path summary: %s", e)
             return {
                 'total_paths': 0,
                 'calculated_paths': 0,
@@ -2356,6 +2342,6 @@ class HVACPathCalculator:
                     session.close()
             except Exception:
                 pass
-            print(f"Error exporting path results: {e}")
+            logger.error("Error exporting path results: %s", e)
         
         return results

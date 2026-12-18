@@ -2,6 +2,7 @@
 HVAC Validation Framework - Unified validation for all HVAC calculations
 """
 
+import logging
 from typing import List, Optional, Dict, Any, TYPE_CHECKING
 from dataclasses import dataclass
 from utils.platform_utils import env_flag
@@ -9,6 +10,8 @@ import os
 
 if TYPE_CHECKING:
     from models.hvac import HVACPath, HVACSegment
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -98,12 +101,12 @@ class HVACValidationFramework:
                 result.merge(mech_result)
             
             if self.debug_enabled:
-                print(f"DEBUG: Path validation - Valid: {result.is_valid}, Errors: {len(result.errors)}, Warnings: {len(result.warnings)}")
+                logger.debug("DEBUG: Path validation - Valid: %s, Errors: %s, Warnings: %s", result.is_valid, len(result.errors), len(result.warnings))
             
         except Exception as e:
             result.add_error(f"Path validation failed: {e}")
             if self.debug_enabled:
-                print(f"DEBUG: Path validation exception: {e}")
+                logger.debug("DEBUG: Path validation exception: %s", e)
         
         return result
     
@@ -154,7 +157,7 @@ class HVACValidationFramework:
         except Exception as e:
             result.add_error(f"Segment validation failed: {e}")
             if self.debug_enabled:
-                print(f"DEBUG: Segment validation exception: {e}")
+                logger.debug("DEBUG: Segment validation exception: %s", e)
         
         return result
     
@@ -200,7 +203,7 @@ class HVACValidationFramework:
         except Exception as e:
             result.add_error(f"Mechanical unit validation failed: {e}")
             if self.debug_enabled:
-                print(f"DEBUG: Mechanical unit validation exception: {e}")
+                logger.debug("DEBUG: Mechanical unit validation exception: %s", e)
         
         return result
     
@@ -264,7 +267,7 @@ class HVACValidationFramework:
         except Exception as e:
             result.add_error(f"Connectivity validation failed: {e}")
             if self.debug_enabled:
-                print(f"DEBUG: Connectivity validation exception: {e}")
+                logger.debug("DEBUG: Connectivity validation exception: %s", e)
         
         return result
     
