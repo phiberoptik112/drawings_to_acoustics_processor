@@ -1066,11 +1066,12 @@ class AdjacencyEngine:
                         hvac_component_id=component.id,
                         receiver_space_id=target_space.id,
                         resolved_placement=result.get('placement'),
-                        distance_ft=component.distance_to_receiver_ft or 5.0,
+                        distance_ft=result.get('distance_ft'),
                         nc_contribution=result.get('nc_contribution'),
                         dba_contribution=result.get('dba_contribution'),
                         calculated_date=datetime.utcnow(),
-                        calculation_notes=None,
+                        # Assumed values (distance, roof STC, ...) travel with the record
+                        calculation_notes='; '.join(result.get('warnings') or []) or None,
                     )
 
                     # Store spectra as JSON

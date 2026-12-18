@@ -651,9 +651,15 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 rt60_icon = "✅" if space.calculated_rt60 else "❌"
                 
                 # Get mechanical noise status
+                noise_tooltip = ""
                 try:
                     noise_status = space.get_mechanical_noise_status()
                     nc_rating = noise_status.get('nc_rating')
+                    excluded = int(noise_status.get('sources_excluded') or 0)
+                    if excluded or noise_status.get('warnings'):
+                        noise_tooltip = noise_status.get('message', '')
+                        if noise_status.get('warnings'):
+                            noise_tooltip += "\n\n" + "\n".join(noise_status['warnings'])
                     
                     if nc_rating is not None:
                         if nc_rating <= 25:
@@ -665,6 +671,12 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                         else:
                             noise_icon = "📢"  # Very loud
                         noise_text = f"NC{nc_rating}"
+                        if excluded:
+                            # Some sources are missing from this NC: it may be higher
+                            noise_text += f" ⚠{excluded} excluded"
+                    elif excluded:
+                        noise_icon = "⚠"
+                        noise_text = f"No NC ({excluded} excluded)"
                     else:
                         noise_icon = "🔇"
                         noise_text = "No HVAC"
@@ -690,6 +702,8 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 
                 item = QListWidgetItem(item_text)
                 item.setData(Qt.UserRole, space.id)
+                if noise_tooltip:
+                    item.setToolTip(noise_tooltip)
                 
                 # Dark theme friendly color coding using foreground (avoid light backgrounds)
                 if space.calculated_rt60 and nc_rating is not None:
