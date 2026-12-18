@@ -128,4 +128,4 @@ git push -u origin release --follow-tags
 - Windows: run from a git clone with `run_windows.bat`.
 - PathDataBuilder is the single default calculation builder, so results no
   longer depend on how the app was launched.
-- A calculation audit report (`CALCULATION_AUDIT.md`).
+- A calculation audit report (`docs/reviews/CALCULATION_AUDIT.md`).

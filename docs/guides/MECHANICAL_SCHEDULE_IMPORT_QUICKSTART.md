@@ -262,8 +262,8 @@ For schedules spanning multiple pages:
 ## Getting Help
 
 ### Documentation
-- **Full Implementation Details**: See `MECHANICAL_SCHEDULE_IMPORT_IMPLEMENTATION_SUMMARY.md`
-- **Test Cases**: See `MECHANICAL_SCHEDULE_IMPORT_TESTING.md`
+- **Full Implementation Details**: See `docs/features/MECHANICAL_SCHEDULE_IMPORT_IMPLEMENTATION_SUMMARY.md`
+- **Test Cases**: See `docs/features/MECHANICAL_SCHEDULE_IMPORT_TESTING.md`
 - **In-App Help**: Click help icon (?) in wizard
 
 ### Support

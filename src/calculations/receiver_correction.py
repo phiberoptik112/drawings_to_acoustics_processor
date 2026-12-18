@@ -10,7 +10,7 @@ Method: Schultz, ASHRAE Handbook, HVAC Applications 2015, Ch. 48
     Eq. 28  Lp = Lw - C - 5          single source, 15,000 to 150,000 ft^3 (Table 37)
     Eq. 29  Lp(5) = Lw(s) - D        distributed ceiling array        (Table 38)
 
-Rules (see RECEIVER_ROOM_CORRECTION_BUG.md):
+Rules (see docs/fixes/RECEIVER_ROOM_CORRECTION_BUG.md):
   * The equation is chosen from the room volume, never by the caller.
   * The 8 kHz band receives the same correction as the 4 kHz band.
   * No silent defaults: missing inputs give ``applied=False`` and a warning.

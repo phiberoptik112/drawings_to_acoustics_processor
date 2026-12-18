@@ -1,5 +1,5 @@
 """
-Hand-check tests for the junction fixes (CALCULATION_AUDIT.md H1, H2).
+Hand-check tests for the junction fixes (docs/reviews/CALCULATION_AUDIT.md H1, H2).
 
 H1: junction regenerated noise is the Reynolds & Bledsoe sound power, with no +50 dB offset.
 H2: upstream sound power divides at a junction (ASHRAE HVAC Applications Ch. 48):
