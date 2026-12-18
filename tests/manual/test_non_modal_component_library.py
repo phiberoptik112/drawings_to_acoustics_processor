@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget, QPushButton, QTextEdit, QLabel, QListWidget
 from PySide6.QtCore import Qt
 
-from models import get_session, init_db, Project
+from models import get_session, init_database, Project
 from ui.dialogs.component_library_dialog import ComponentLibraryDialog
 
 
@@ -154,7 +154,7 @@ class TestWindow(QMainWindow):
 
 def main():
     # Initialize database
-    init_db()
+    init_database()
     
     # Create application
     app = QApplication(sys.argv)

@@ -70,6 +70,15 @@ class TestRT60CalculationService(unittest.TestCase):
         """Set up test fixtures."""
         self.api = AcousticAnalysisAPI()
 
+    def _material_key(self, category, preferred):
+        """The preferred key from the full materials database when it is
+        installed (it is not in git), else the first material of that
+        category from whichever library is loaded."""
+        materials = self.api.rt60._get_materials_db()
+        if preferred in materials:
+            return preferred
+        return next(k for k, m in materials.items() if str(m.get('category', '')).startswith(category))
+
     def test_calculate_rt60_success(self):
         """Test successful RT60 calculation."""
         # Use actual material keys from the database
@@ -81,17 +90,17 @@ class TestRT60CalculationService(unittest.TestCase):
             surfaces=[
                 SurfaceDefinition(
                     surface_type="ceiling",
-                    material_key="act_nrc_0.70",  # Actual key from database
+                    material_key=self._material_key("ceiling", "act_nrc_0.70"),
                     area_sq_ft=1200
                 ),
                 SurfaceDefinition(
                     surface_type="wall",
-                    material_key="concrete_block_painted",  # Actual key from database
+                    material_key=self._material_key("wall", "concrete_block_painted"),
                     area_sq_ft=1600
                 ),
                 SurfaceDefinition(
                     surface_type="floor",
-                    material_key="carpet_-_heavy_on_concrete",  # Actual key from database
+                    material_key=self._material_key("floor", "carpet_-_heavy_on_concrete"),
                     area_sq_ft=1200
                 ),
             ],

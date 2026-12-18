@@ -3,22 +3,13 @@ Simple test script to verify End Reflection Loss (ERL) integration
 """
 import os
 import sys
-sys.path.insert(0, '/Users/jakepfitsch/Documents/drawings_to_acoustics_processor')
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO_ROOT, 'src'))
 
 # Enable debug output
 os.environ['HVAC_DEBUG_EXPORT'] = '1'
 
-# Import directly from the module file
-import importlib.util
-spec = importlib.util.spec_from_file_location(
-    "hvac_noise_engine",
-    "/Users/jakepfitsch/Documents/drawings_to_acoustics_processor/src/calculations/hvac_noise_engine.py"
-)
-hvac_module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(hvac_module)
-
-HVACNoiseEngine = hvac_module.HVACNoiseEngine
-PathElement = hvac_module.PathElement
+from calculations.hvac_noise_engine import HVACNoiseEngine, PathElement
 
 
 def test_erl_calculation():
