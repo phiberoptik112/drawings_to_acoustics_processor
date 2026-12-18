@@ -15,7 +15,7 @@ from .general_utils import (
     get_about_text,
     log_environment_info
 )
-from .logging_config import get_logger, configure_logging
+from .logging_config import get_logger, configure_logging, sync_debug_logging
 
 __all__ = [
     'LocationManager',
@@ -31,4 +31,5 @@ __all__ = [
     'log_environment_info',
     'get_logger',
     'configure_logging',
+    'sync_debug_logging',
 ]

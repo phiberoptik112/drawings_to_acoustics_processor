@@ -641,9 +641,9 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     segment_tool = tools[ToolType.SEGMENT]
                     if hasattr(segment_tool, 'validation_error'):
                         segment_tool.validation_error.connect(self._on_segment_validation_error)
-                        print("DEBUG: Connected segment validation_error signal")
+                        logger.debug("DEBUG: Connected segment validation_error signal")
         except Exception as e:
-            print(f"DEBUG: Failed to connect segment validation_error signal: {e}")
+            logger.warning("Failed to connect segment validation_error signal: %s", e)
     
     def _on_segment_validation_error(self, error_msg: str):
         """Show error popup when segment validation fails."""
@@ -987,7 +987,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             try:
                 self.drawing_overlay.set_zoom_factor(zoom_factor)
             except Exception as e:
-                print(f"DEBUG: overlay zoom update failed: {e}")
+                logger.warning("Overlay zoom update failed: %s", e)
         
     def page_changed(self, page_number):
         """Handle PDF page change - save current page elements and load new page elements"""
@@ -1262,7 +1262,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 f"Open the path editor to save changes.", 5000
             )
             
-            print(f"DEBUG: Added {element_type} to existing path {self.editing_path_id}")
+            logger.debug("DEBUG: Added %s to existing path %s", element_type, self.editing_path_id)
             
         except Exception as e:
             print(f"ERROR: _add_element_to_existing_path failed: {e}")
@@ -1288,7 +1288,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         
         self.status_bar.showMessage("Started new path - continue adding components and segments", 3000)
         
-        print(f"DEBUG: Started new path with {element_data.get('type', 'unknown')}")
+        logger.debug("DEBUG: Started new path with %s", element_data.get('type', 'unknown'))
     
     def handle_placement_blocked(self, block_info):
         """Handle when component placement is blocked due to proximity to visible path component.
@@ -1310,7 +1310,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 if hvac_path:
                     path_name = f"'{hvac_path.name}'" if hvac_path.name else f"Path {path_id}"
             except Exception as e:
-                print(f"DEBUG: Error getting path name: {e}")
+                logger.warning("Error getting path name: %s", e)
             finally:
                 session.close()
         
@@ -1330,7 +1330,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         msg.setStandardButtons(QMessageBox.Ok)
         msg.exec()
         
-        print(f"DEBUG: Showed placement blocked dialog for {comp_type} near path {path_id}")
+        logger.debug("DEBUG: Showed placement blocked dialog for %s near path %s", comp_type, path_id)
             
     def measurement_taken(self, length_real, length_formatted):
         """Handle measurement taken"""
@@ -1621,10 +1621,10 @@ class DrawingInterface(HelpMixin, QMainWindow):
                             self.element_manager.delete_element(seg_id)
                             deleted_count += 1
                         except Exception as e:
-                            print(f"DEBUG: Failed to delete orphaned segment {seg_id}: {e}")
+                            logger.warning("Failed to delete orphaned segment %s: %s", seg_id, e)
             
             if deleted_count > 0:
-                print(f"DEBUG: Cleaned up {deleted_count} orphaned segments from database")
+                logger.debug("DEBUG: Cleaned up %s orphaned segments from database", deleted_count)
             
             overlay_data['segments'] = cleaned_segments
             return overlay_data
@@ -1676,7 +1676,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 for ex_x, ex_y, ex_type in existing_positions:
                     if abs(x - ex_x) <= tolerance and abs(y - ex_y) <= tolerance and comp_type == ex_type:
                         is_duplicate = True
-                        print(f"DEBUG: Filtering duplicate component at ({x:.0f}, {y:.0f}) type={comp_type}")
+                        logger.debug("DEBUG: Filtering duplicate component at (%.0f, %.0f) type=%s", x, y, comp_type)
                         break
                 
                 if not is_duplicate:
@@ -1709,7 +1709,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     if (abs(sx - e_sx) <= tolerance and abs(sy - e_sy) <= tolerance and
                         abs(ex - e_ex) <= tolerance and abs(ey - e_ey) <= tolerance):
                         is_duplicate = True
-                        print(f"DEBUG: Filtering duplicate segment ({sx:.0f},{sy:.0f})->({ex:.0f},{ey:.0f})")
+                        logger.debug("DEBUG: Filtering duplicate segment (%.0f,%.0f)->(%.0f,%.0f)", sx, sy, ex, ey)
                         break
                 
                 if not is_duplicate:
@@ -2318,8 +2318,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
     
     def find_connected_components(self, start_component, all_components, all_segments):
         """Find all components connected to the start component through segments"""
-        print(f"DEBUG: Finding connected components for {start_component.get('component_type', 'unknown')}")
-        print(f"DEBUG: Total segments: {len(all_segments)}")
+        logger.debug("DEBUG: Finding connected components for %s", start_component.get('component_type', 'unknown'))
+        logger.debug("DEBUG: Total segments: %s", len(all_segments))
         
         connected = [start_component]
         visited_ids = set()
@@ -2340,13 +2340,13 @@ class DrawingInterface(HelpMixin, QMainWindow):
             
             # Find segments connected to this component
             for i, segment in enumerate(all_segments):
-                print(f"DEBUG: Checking segment {i}: from_component={segment.get('from_component') is not None}, to_component={segment.get('to_component') is not None}")
+                logger.debug("DEBUG: Checking segment %s: from_component=%s, to_component=%s", i, segment.get('from_component') is not None, segment.get('to_component') is not None)
                 
                 # Check if segment connects to current component
                 if (segment.get('from_component') == current or 
                     segment.get('to_component') == current):
                     
-                    print(f"DEBUG: Found connected segment {i}")
+                    logger.debug("DEBUG: Found connected segment %s", i)
                     
                     # Find the other component in this segment
                     other_component = None
@@ -2358,11 +2358,11 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     if other_component:
                         other_id = get_component_id(other_component)
                         if other_id not in visited_ids:
-                            print(f"DEBUG: Adding connected component: {other_component.get('component_type', 'unknown')}")
+                            logger.debug("DEBUG: Adding connected component: %s", other_component.get('component_type', 'unknown'))
                             connected.append(other_component)
                             to_visit.append(other_component)
         
-        print(f"DEBUG: Found {len(connected)} connected components")
+        logger.debug("DEBUG: Found %s connected components", len(connected))
         return connected
     
     def find_path_from_segment(self, start_segment, all_components, all_segments):
@@ -2518,7 +2518,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             # endpoint is resolvable, so over-including here is safe and avoids false negatives
             # due to identity/equality nuances in dicts.
             path_segments = []
-            print(f"DEBUG: Preparing path from {len(components)} components and {len(segments)} segments (pre-filter)")
+            logger.debug("DEBUG: Preparing path from %s components and %s segments (pre-filter)", len(components), len(segments))
             for i, segment in enumerate(segments):
                 from_comp = segment.get('from_component')
                 to_comp = segment.get('to_component')
@@ -2542,12 +2542,12 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     if comp_matches(from_comp) or comp_matches(to_comp):
                         path_segments.append(segment)
                         include = True
-                print(f"DEBUG: Segment {i} filter include={include}")
-            print(f"DEBUG: path_segments after filter: {len(path_segments)}")
+                logger.debug("DEBUG: Segment %s filter include=%s", i, include)
+            logger.debug("DEBUG: path_segments after filter: %s", len(path_segments))
             
             # Order segments by connectivity for proper path sequence
             ordered_segments = self.order_segments_by_connectivity(path_segments, components)
-            print(f"DEBUG: Ordered {len(ordered_segments)} segments by connectivity")
+            logger.debug("DEBUG: Ordered %s segments by connectivity", len(ordered_segments))
             
             # Open HVAC path dialog with drawing data
             from ui.dialogs.hvac_path_dialog import HVACPathDialog
@@ -2561,7 +2561,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                         # Temporarily disable clearing to prevent race conditions
                         self.drawing_overlay.disable_clearing_temporarily()
                         
-                        print(f"DEBUG: Registering saved path {saved_path.id} with drawing overlay")
+                        logger.debug("DEBUG: Registering saved path %s with drawing overlay", saved_path.id)
                         
                         # Save drawing elements linked to the path for persistent storage
                         try:
@@ -2571,7 +2571,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                                 dialog.drawing_segments or []
                             )
                         except Exception as save_e:
-                            print(f"DEBUG: Could not save path drawing elements: {save_e}")
+                            logger.debug("DEBUG: Could not save path drawing elements: %s", save_e)
                         
                         # Use the robust registration method
                         self.register_existing_path_elements(saved_path)
@@ -2641,7 +2641,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             if not self.drawing_overlay:
                 return
             
-            print(f"DEBUG: Clearing {len(used_components)} components and {len(used_segments)} segments from overlay")
+            logger.debug("DEBUG: Clearing %s components and %s segments from overlay", len(used_components), len(used_segments))
             
             # Count elements before clearing
             components_before = len(self.drawing_overlay.components)
@@ -2658,7 +2658,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             components_removed = components_before - components_after
             segments_removed = segments_before - segments_after
             
-            print(f"DEBUG: Actually removed {components_removed} components and {segments_removed} segments")
+            logger.debug("DEBUG: Actually removed %s components and %s segments", components_removed, segments_removed)
             
             # Refresh the elements list display
             overlay_data = self.drawing_overlay.get_elements_data()
@@ -2979,19 +2979,19 @@ class DrawingInterface(HelpMixin, QMainWindow):
             components = overlay_data.get('components', [])
             segments = overlay_data.get('segments', [])
             
-            print(f"DEBUG: create_hvac_path_from_drawing - Found {len(components)} components and {len(segments)} segments")
+            logger.debug("DEBUG: create_hvac_path_from_drawing - Found %s components and %s segments", len(components), len(segments))
             
             # Debug: Print component details
             for i, comp in enumerate(components):
-                print(f"DEBUG: Component {i}: {comp.get('component_type', 'unknown')} at ({comp.get('x', 0)}, {comp.get('y', 0)})")
+                logger.debug("DEBUG: Component %s: %s at (%s, %s)", i, comp.get('component_type', 'unknown'), comp.get('x', 0), comp.get('y', 0))
             
             # Debug: Print segment details
             for i, seg in enumerate(segments):
-                print(f"DEBUG: Segment {i}: from_component={seg.get('from_component') is not None}, to_component={seg.get('to_component') is not None}")
+                logger.debug("DEBUG: Segment %s: from_component=%s, to_component=%s", i, seg.get('from_component') is not None, seg.get('to_component') is not None)
                 if seg.get('from_component'):
-                    print(f"DEBUG:   From: {seg['from_component'].get('component_type', 'unknown')} at ({seg['from_component'].get('x', 0)}, {seg['from_component'].get('y', 0)})")
+                    logger.debug("DEBUG:   From: %s at (%s, %s)", seg['from_component'].get('component_type', 'unknown'), seg['from_component'].get('x', 0), seg['from_component'].get('y', 0))
                 if seg.get('to_component'):
-                    print(f"DEBUG:   To: {seg['to_component'].get('component_type', 'unknown')} at ({seg['to_component'].get('x', 0)}, {seg['to_component'].get('y', 0)})")
+                    logger.debug("DEBUG:   To: %s at (%s, %s)", seg['to_component'].get('component_type', 'unknown'), seg['to_component'].get('x', 0), seg['to_component'].get('y', 0))
             
             if len(components) < 2:
                 QMessageBox.information(self, "Create HVAC Path", 
@@ -3019,7 +3019,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                         # Temporarily disable clearing to prevent race conditions
                         self.drawing_overlay.disable_clearing_temporarily()
                         
-                        print(f"DEBUG: Registering saved path {saved_path.id} with drawing overlay")
+                        logger.debug("DEBUG: Registering saved path %s with drawing overlay", saved_path.id)
                         
                         # Find the actual overlay segments that match our drawing segments
                         # to ensure we register the correct object instances
@@ -3051,7 +3051,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                         # Ensure the path is visible
                         self.drawing_overlay.set_visible_paths([saved_path.id])
                         
-                        print(f"DEBUG: Successfully registered path {saved_path.id} with {len(overlay_components)} components and {len(overlay_segments)} segments")
+                        logger.debug("DEBUG: Successfully registered path %s with %s components and %s segments", saved_path.id, len(overlay_components), len(overlay_segments))
                         
                         # Update overlay to reflect the registered path
                         self.drawing_overlay.update()
@@ -3169,7 +3169,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             for hvac_path in hvac_paths:
                 # Build path data from database
                 print("--------------------------------")
-                print("DEBUG_UI: Building path data from database - inside drawing interface and proceeding to build path data from db")
+                logger.debug("DEBUG_UI: Building path data from database - inside drawing interface and proceeding to build path data from db")
                 print("--------------------------------")
                 path_data = self.build_path_data_from_db(hvac_path)
                 
@@ -3873,7 +3873,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             if hasattr(self, 'analysis_panel') and self.analysis_panel:
                 self.analysis_panel.refresh_paths()
                 
-            print(f"DEBUG: Added path {hvac_path.id} to UI list without clearing registrations")
+            logger.debug("DEBUG: Added path %s to UI list without clearing registrations", hvac_path.id)
             
         except Exception as e:
             print(f"ERROR: Failed to add single path to UI: {e}")
@@ -3940,7 +3940,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                         self.register_existing_path_elements(hvac_path)
                     session.close()
                 except Exception as e:
-                    print(f"DEBUG: Failed to register path {path_id}: {e}")
+                    logger.warning("Failed to register path %s: %s", path_id, e)
             
             # Add path to visible paths (this will make path elements visible)
             self.drawing_overlay.visible_paths[path_id] = True
@@ -4039,9 +4039,9 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 try:
                     # Re-register the path elements after editing
                     if self.drawing_overlay and edited_path:
-                        print(f"DEBUG: Re-registering edited path {edited_path.id} from list item with drawing overlay")
+                        logger.debug("DEBUG: Re-registering edited path %s from list item with drawing overlay", edited_path.id)
                         self.register_path_elements_for_path(edited_path)
-                        print(f"DEBUG: Successfully re-registered edited path {edited_path.id} from list item")
+                        logger.debug("DEBUG: Successfully re-registered edited path %s from list item", edited_path.id)
                         
                         # Update overlay to reflect changes
                         self.drawing_overlay.update()
@@ -4370,8 +4370,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                             session.close()
                     except Exception:
                         pass
-                print("DEBUG[DrawingInterface]: Opening HVACComponentDialog for component id=", getattr(comp, 'id', None),
-                      " name=", getattr(comp, 'name', None))
+                logger.debug("DEBUG[DrawingInterface]: Opening HVACComponentDialog for component id= %s  name= %s", getattr(comp, 'id', None), getattr(comp, 'name', None))
                 dlg = HVACComponentDialog(self, self.project_id, self.drawing.id if self.drawing else None, self.current_page_number, comp)
                 try:
                     # Keep the drawing overlay in sync when a component is saved from the dialog
@@ -4512,9 +4511,9 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 try:
                     # Re-register the path elements after editing
                     if self.drawing_overlay and edited_path:
-                        print(f"DEBUG: Re-registering edited path {edited_path.id} with drawing overlay")
+                        logger.debug("DEBUG: Re-registering edited path %s with drawing overlay", edited_path.id)
                         self.register_path_elements_for_path(edited_path)
-                        print(f"DEBUG: Successfully re-registered edited path {edited_path.id}")
+                        logger.debug("DEBUG: Successfully re-registered edited path %s", edited_path.id)
                         
                         # Update overlay to reflect changes
                         self.drawing_overlay.update()
@@ -4588,10 +4587,10 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 self.register_existing_path_elements(hvac_path)
                 
             session.close()
-            print(f"DEBUG: Registered {len(hvac_paths)} HVAC paths for page {self.current_page_number}")
+            logger.debug("DEBUG: Registered %s HVAC paths for page %s", len(hvac_paths), self.current_page_number)
             
         except Exception as e:
-            print(f"DEBUG: Error registering HVAC paths for page: {e}")
+            logger.warning("Error registering HVAC paths for page: %s", e)
     
     def register_existing_path_elements(self, hvac_path):
         """Register existing path elements in the drawing overlay for show/hide functionality.
@@ -4626,7 +4625,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 db_segments = linked_data.get('segments', [])
                 
                 if db_components or db_segments:
-                    print(f"DEBUG: Found {len(db_components)} linked components and {len(db_segments)} linked segments for path {path_id}")
+                    logger.debug("DEBUG: Found %s linked components and %s linked segments for path %s", len(db_components), len(db_segments), path_id)
                     
                     # Add linked elements to overlay if not already present
                     for comp in db_components:
@@ -4766,17 +4765,17 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     
                     if path_components or path_segments:
                         linked_elements_loaded = True
-                        print(f"DEBUG: Loaded {len(path_components)} components and {len(path_segments)} segments from database for path {path_id}")
+                        logger.debug("DEBUG: Loaded %s components and %s segments from database for path %s", len(path_components), len(path_segments), path_id)
                         # Mark base cache as dirty so coordinates are recalculated with saved_zoom
                         self.drawing_overlay._base_dirty = True
                         self.drawing_overlay.set_zoom_factor(self.drawing_overlay._current_zoom_factor)
                         
             except Exception as load_e:
-                print(f"DEBUG: Could not load linked elements for path {path_id}: {load_e}")
+                logger.debug("DEBUG: Could not load linked elements for path %s: %s", path_id, load_e)
             
             # Fall back to position-based matching if no linked elements found
             if not linked_elements_loaded:
-                print(f"DEBUG: No linked elements found, using position-based matching for path {path_id}")
+                logger.debug("DEBUG: No linked elements found, using position-based matching for path %s", path_id)
                 
                 # Find drawing elements that match the path's components and segments
                 overlay_data = self.drawing_overlay.get_elements_data()
@@ -4909,13 +4908,13 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 # If position-matching found elements but no linked DB elements exist,
                 # try to create visual elements from HVAC component positions as fallback
                 if not path_components and not path_segments and hvac_path.segments:
-                    print(f"DEBUG: Reconstructing visual elements from HVAC component positions for path {path_id}")
+                    logger.debug("DEBUG: Reconstructing visual elements from HVAC component positions for path %s", path_id)
                     path_components, path_segments = self._reconstruct_path_visuals_from_db(hvac_path)
 
             # If we have segments but no components (e.g. only segments were linked/saved),
             # reconstruct component visuals so the path renders with circles.
             if not path_components and hvac_path.segments:
-                print(f"DEBUG: Reconstructing missing components for path {path_id}")
+                logger.debug("DEBUG: Reconstructing missing components for path %s", path_id)
                 recon_components, recon_segments = self._reconstruct_path_visuals_from_db(hvac_path)
                 if recon_components:
                     path_components = recon_components
@@ -4925,7 +4924,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             # Register the found elements
             if path_components or path_segments:
                 self.drawing_overlay.register_path_elements(path_id, path_components, path_segments)
-                print(f"DEBUG: Registered path {path_id} with {len(path_components)} components and {len(path_segments)} segments")
+                logger.debug("DEBUG: Registered path %s with %s components and %s segments", path_id, len(path_components), len(path_segments))
                 
                 # If elements were reconstructed from DB (not linked elements), update zoom coordinates
                 # This ensures elements with base zoom coordinates (saved_zoom=1.0) are properly scaled
@@ -4988,10 +4987,10 @@ class DrawingInterface(HelpMixin, QMainWindow):
             segments_on_current_page = {e[0] for e in seg_elements if e[0] is not None}
             
             session.close()
-            print(f"DEBUG: Found {len(components_on_current_page)} component IDs and {len(segments_on_current_page)} segment IDs on page {current_page} for path {hvac_path.id}")
+            logger.debug("DEBUG: Found %s component IDs and %s segment IDs on page %s for path %s", len(components_on_current_page), len(segments_on_current_page), current_page, hvac_path.id)
                 
         except Exception as e:
-            print(f"DEBUG: Could not query DrawingElements for page filtering: {e}")
+            logger.debug("DEBUG: Could not query DrawingElements for page filtering: %s", e)
         
         try:
             for segment in hvac_path.segments:
@@ -5006,12 +5005,12 @@ class DrawingInterface(HelpMixin, QMainWindow):
                         # First check if HVACComponent has page_number set (newer data)
                         comp_page = getattr(db_comp, 'page_number', None)
                         if comp_page is not None and comp_page != current_page:
-                            print(f"DEBUG: Skipping component {db_comp.id} - page_number {comp_page} != current page {current_page}")
+                            logger.debug("DEBUG: Skipping component %s - page_number %s != current page %s", db_comp.id, comp_page, current_page)
                             continue
                         
                         # Fallback: check DrawingElement records for page info (older data)
                         if comp_page is None and components_on_current_page and db_comp.id not in components_on_current_page:
-                            print(f"DEBUG: Skipping component {db_comp.id} - not in DrawingElements on page {current_page}")
+                            logger.debug("DEBUG: Skipping component %s - not in DrawingElements on page %s", db_comp.id, current_page)
                             continue
                             
                         # Check if this component already exists in overlay by DB ID
@@ -5070,7 +5069,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                                     existing['hvac_path_id'] = hvac_path.id
                                     path_components.append(existing)
                                     is_duplicate = True
-                                    print(f"DEBUG: Found existing component at similar position, updated with DB IDs instead of creating duplicate")
+                                    logger.debug("DEBUG: Found existing component at similar position, updated with DB IDs instead of creating duplicate")
                                     break
                             
                             if not is_duplicate:
@@ -5102,12 +5101,12 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     # the segment endpoints, skip this segment - it belongs to a different page
                     if components_on_current_page:
                         if from_comp.id not in components_on_current_page or to_comp.id not in components_on_current_page:
-                            print(f"DEBUG: Skipping segment {segment.id} - endpoints not on page {current_page}")
+                            logger.debug("DEBUG: Skipping segment %s - endpoints not on page %s", segment.id, current_page)
                             continue
                     
                     # Also skip if segment's DrawingElement is not on the current page
                     if segments_on_current_page and segment.id not in segments_on_current_page:
-                        print(f"DEBUG: Skipping segment {segment.id} - not in DrawingElements on page {current_page}")
+                        logger.debug("DEBUG: Skipping segment %s - not in DrawingElements on page %s", segment.id, current_page)
                         continue
                     
                     # Check if this segment already exists in overlay by DB ID
@@ -5185,14 +5184,14 @@ class DrawingInterface(HelpMixin, QMainWindow):
                                 existing_seg['hvac_path_id'] = hvac_path.id
                                 path_segments.append(existing_seg)
                                 is_seg_duplicate = True
-                                print(f"DEBUG: Found existing segment at similar position, updated with DB IDs instead of creating duplicate")
+                                logger.debug("DEBUG: Found existing segment at similar position, updated with DB IDs instead of creating duplicate")
                                 break
                         
                         if not is_seg_duplicate:
                             path_segments.append(seg_visual)
                             self.drawing_overlay.segments.append(seg_visual)
             
-            print(f"DEBUG: Reconstructed {len(path_components)} components and {len(path_segments)} segments from DB for path {hvac_path.id}")
+            logger.debug("DEBUG: Reconstructed %s components and %s segments from DB for path %s", len(path_components), len(path_segments), hvac_path.id)
             
         except Exception as e:
             print(f"Error reconstructing path visuals from DB: {e}")
@@ -5284,7 +5283,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 self.current_page_number
             )
             
-            print(f"DEBUG: Saved {elements_saved} drawing elements linked to path {hvac_path_id}")
+            logger.debug("DEBUG: Saved %s drawing elements linked to path %s", elements_saved, hvac_path_id)
             
         except Exception as e:
             print(f"Error saving path drawing elements: {e}")
@@ -5374,7 +5373,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             if hasattr(self, 'analysis_panel') and self.analysis_panel:
                 self.analysis_panel.set_path(hvac_path.id)
             
-            print(f"DEBUG: Selected path {hvac_path.id} ({hvac_path.name}) for editing")
+            logger.debug("DEBUG: Selected path %s (%s) for editing", hvac_path.id, hvac_path.name)
             
         except Exception as e:
             print(f"ERROR: on_path_selected failed: {e}")
@@ -5406,7 +5405,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Update status bar
         self.status_bar.showMessage("Entered new path creation mode - draw components and segments", 3000)
         
-        print("DEBUG: Entered new path creation mode")
+        logger.debug("DEBUG: Entered new path creation mode")
     
     def populate_path_element_list(self, hvac_path):
         """Populate the Path Element List with a path's components and segments"""
@@ -5480,7 +5479,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 self.elements_list.addItem(item)
                 segment_count += 1
             
-            print(f"DEBUG: Populated path element list with {component_count} components and {segment_count} segments")
+            logger.debug("DEBUG: Populated path element list with %s components and %s segments", component_count, segment_count)
             
         except Exception as e:
             print(f"ERROR: populate_path_element_list failed: {e}")
@@ -5506,7 +5505,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
     
     def force_show_path(self, path_id: int):
         """Force show a path (debug method)"""
-        print(f"DEBUG: Force showing path {path_id}")
+        logger.debug("DEBUG: Force showing path %s", path_id)
         
         # Find and activate the toggle button
         for i in range(self.paths_list.count()):
@@ -5519,7 +5518,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     if toggle_btn and not toggle_btn.isChecked():
                         toggle_btn.setChecked(True)
                         toggle_btn.clicked.emit(True)
-                        print(f"DEBUG: Force-activated toggle button for path {path_id}")
+                        logger.debug("DEBUG: Force-activated toggle button for path %s", path_id)
                 break
     
     def toggle_path_only_mode(self, checked: bool):
@@ -5527,7 +5526,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         if self.drawing_overlay:
             self.drawing_overlay.path_only_mode = checked
             self.drawing_overlay.update()
-            print(f"DEBUG: Path-only mode set to {checked}")
+            logger.debug("DEBUG: Path-only mode set to %s", checked)
     
     def _on_component_saved(self, component) -> None:
         """After editing a component in the dialog, refresh component data from database"""
@@ -5536,7 +5535,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             self.refresh_component_from_database(component.id)
             
         except Exception as e:
-            print(f"DEBUG: _on_component_saved failed: {e}")
+            logger.warning("_on_component_saved failed: %s", e)
 
     def refresh_segment_from_database(self, segment_id):
         """Refresh segment data from database to ensure UI displays latest values"""
@@ -5550,7 +5549,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 self.update_cached_segment_data(segment)
             session.close()
         except Exception as e:
-            print(f"DEBUG: refresh_segment_from_database failed: {e}")
+            logger.warning("refresh_segment_from_database failed: %s", e)
     
     def refresh_component_from_database(self, component_id):
         """Refresh component data from database to ensure UI displays latest values"""
@@ -5564,7 +5563,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 self.update_cached_component_data(component)
             session.close()
         except Exception as e:
-            print(f"DEBUG: refresh_component_from_database failed: {e}")
+            logger.warning("refresh_component_from_database failed: %s", e)
     
     def refresh_space_from_database(self, space_id):
         """Refresh space data from database to ensure UI displays latest values"""
@@ -5578,7 +5577,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 self.update_cached_space_data(space)
             session.close()
         except Exception as e:
-            print(f"DEBUG: refresh_space_from_database failed: {e}")
+            logger.warning("refresh_space_from_database failed: %s", e)
     
     def update_cached_segment_data(self, segment):
         """Update any cached segment data with fresh database values"""
@@ -5644,7 +5643,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             self.drawing_overlay.update()
         except AttributeError:
             # If method doesn't exist yet, just log
-            print(f"DEBUG: highlight_element_on_drawing - overlay doesn't support highlighting yet")
+            logger.debug("DEBUG: highlight_element_on_drawing - overlay doesn't support highlighting yet")
     
     def clear_element_highlight_on_drawing(self):
         """Clear element highlight on drawing (called from analysis panel unhover)"""
@@ -5666,7 +5665,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             self.drawing_overlay.set_selected_element(element_id, element_type)
             self.drawing_overlay.update()
         except AttributeError:
-            print(f"DEBUG: select_element_on_drawing - overlay doesn't support selection yet")
+            logger.debug("DEBUG: select_element_on_drawing - overlay doesn't support selection yet")
     
     def pan_to_element_on_drawing(self, element_id: object, element_type: str):
         """Pan the drawing view to show a specific element"""
@@ -5680,7 +5679,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 # Pan viewer to center on position
                 self.pdf_viewer.center_on_point(pos[0], pos[1])
         except Exception as e:
-            print(f"DEBUG: pan_to_element_on_drawing error: {e}")
+            logger.warning("pan_to_element_on_drawing error: %s", e)
     
     def navigate_to_location(self, drawing_id: int, page_number: int,
                              center_x: float = None, center_y: float = None):
@@ -5831,9 +5830,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 session.close()
                 
         except Exception as e:
-            print(f"DEBUG: edit_element_from_analysis error: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception("edit_element_from_analysis error: %s", e)
     
     def refresh_analysis_panel(self):
         """Refresh the analysis panel data"""

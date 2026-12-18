@@ -2,6 +2,7 @@
 Drawing Tools - Rectangle and component drawing tools for the overlay system
 """
 
+import logging
 from enum import Enum
 from PySide6.QtCore import Qt, QRect, QPoint, Signal, QObject
 from PySide6.QtGui import QPen, QBrush, QColor, QPainter
@@ -11,6 +12,8 @@ import math
 from drawing.component_glyphs import (
     draw_component_glyph, draw_snap_ring, draw_loose_end, component_label,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ToolType(Enum):
@@ -234,7 +237,7 @@ class ComponentTool(DrawingTool):
                 self.is_near_visible_path_component = result.get('near_visible', False)
                 self.is_near_hidden_path_component = result.get('near_hidden', False)
             except Exception as e:
-                print(f"DEBUG: ComponentTool duplicate check error: {e}")
+                logger.warning("ComponentTool duplicate check error: %s", e)
                 self.is_near_visible_path_component = False
                 self.is_near_hidden_path_component = False
         else:
@@ -339,7 +342,7 @@ class SegmentTool(DrawingTool):
             max_distance = self.snap_radius
         if not self.available_components:
             if verbose:
-                print("DEBUG: No available components to connect to")
+                logger.debug("DEBUG: No available components to connect to")
             return None
 
         best = None
@@ -354,9 +357,9 @@ class SegmentTool(DrawingTool):
 
         if verbose:
             if best is not None:
-                print(f"DEBUG: Found component {best.get('component_type', '?')} at distance {best_distance:.1f}")
+                logger.debug("DEBUG: Found component %s at distance %.1f", best.get('component_type', '?'), best_distance)
             else:
-                print(f"DEBUG: No component found within {max_distance} pixels of ({point.x()}, {point.y()})")
+                logger.debug("DEBUG: No component found within %s pixels of (%s, %s)", max_distance, point.x(), point.y())
         return best
         
     def find_nearby_segment(self, point, max_distance=None, verbose=True):
@@ -374,7 +377,7 @@ class SegmentTool(DrawingTool):
             max_distance = self.snap_radius
         if not self.available_segments:
             if verbose:
-                print("DEBUG: No available segments to connect to")
+                logger.debug("DEBUG: No available segments to connect to")
             return None
 
         best = None
@@ -398,12 +401,9 @@ class SegmentTool(DrawingTool):
 
         if verbose:
             if best is not None:
-                print(
-                    f"DEBUG: Found segment {best['endpoint']} point at distance {best['distance']:.1f}; "
-                    f"has_component={best['component'] is not None}"
-                )
+                logger.debug("DEBUG: Found segment %s point at distance %.1f; has_component=%s", best['endpoint'], best['distance'], best['component'] is not None)
             else:
-                print(f"DEBUG: No segment endpoint found within {max_distance} pixels")
+                logger.debug("DEBUG: No segment endpoint found within %s pixels", max_distance)
         return best
 
     def resolve_snap_target(self, point):
@@ -473,13 +473,13 @@ class SegmentTool(DrawingTool):
             comp_x = int(self.from_component.get('x', 0))
             comp_y = int(self.from_component.get('y', 0))
             self.start_point = QPoint(comp_x, comp_y)
-            print(f"DEBUG: Snapped start_point to component center ({comp_x}, {comp_y})")
+            logger.debug("DEBUG: Snapped start_point to component center (%s, %s)", comp_x, comp_y)
 
         # If no component found, try to find a segment endpoint; snap and infer component
         if not self.from_component:
             nearby_segment = self.find_nearby_segment(point)
             if nearby_segment:
-                print("DEBUG: Starting segment from existing segment endpoint")
+                logger.debug("DEBUG: Starting segment from existing segment endpoint")
                 self.from_segment = nearby_segment
                 # Snap start point for clean geometry
                 try:
@@ -501,7 +501,7 @@ class SegmentTool(DrawingTool):
                         snapped = QPoint(int(nearby_segment['snap_x']), int(nearby_segment['snap_y']))
                         alt_component = self.find_nearby_component(snapped)
                         if alt_component is not None:
-                            print("DEBUG: Found component at snapped start point; using as from_component")
+                            logger.debug("DEBUG: Found component at snapped start point; using as from_component")
                             self.from_component = alt_component
                             # Snap to component center
                             comp_x = int(alt_component.get('x', 0))
@@ -512,9 +512,9 @@ class SegmentTool(DrawingTool):
         
     def finish(self, point):
         """Finish segment drawing - try to connect to nearby component or segment"""
-        print(f"DEBUG: SegmentTool.finish - method called, active: {self.active}")
+        logger.debug("DEBUG: SegmentTool.finish - method called, active: %s", self.active)
         if self.active:
-            print("DEBUG: SegmentTool.finish - tool is active, processing")
+            logger.debug("DEBUG: SegmentTool.finish - tool is active, processing")
             self.current_point = point
 
             # Try to find a component at the end point
@@ -525,13 +525,13 @@ class SegmentTool(DrawingTool):
                 comp_x = int(self.to_component.get('x', 0))
                 comp_y = int(self.to_component.get('y', 0))
                 self.current_point = QPoint(comp_x, comp_y)
-                print(f"DEBUG: Snapped current_point to component center ({comp_x}, {comp_y})")
+                logger.debug("DEBUG: Snapped current_point to component center (%s, %s)", comp_x, comp_y)
 
             # If no component found, try to find a segment endpoint; snap and infer component
             if not self.to_component:
                 nearby_segment = self.find_nearby_segment(point)
                 if nearby_segment:
-                    print("DEBUG: Ending segment at existing segment endpoint")
+                    logger.debug("DEBUG: Ending segment at existing segment endpoint")
                     self.to_segment = nearby_segment
                     # Snap end point for clean geometry
                     try:
@@ -553,7 +553,7 @@ class SegmentTool(DrawingTool):
                             snapped = QPoint(int(nearby_segment['snap_x']), int(nearby_segment['snap_y']))
                             alt_component = self.find_nearby_component(snapped)
                             if alt_component is not None:
-                                print("DEBUG: Found component at snapped end point; using as to_component")
+                                logger.debug("DEBUG: Found component at snapped end point; using as to_component")
                                 self.to_component = alt_component
                                 # Snap to component center
                                 comp_x = int(alt_component.get('x', 0))
@@ -575,7 +575,7 @@ class SegmentTool(DrawingTool):
                     f"Missing connection at: {', '.join(missing)}\n\n"
                     f"Tip: Draw segments between placed HVAC components (AHU, VAV, Diffuser, etc.)"
                 )
-                print(f"DEBUG: Segment rejected - must connect to components at both endpoints. Missing: {', '.join(missing)}")
+                logger.debug("DEBUG: Segment rejected - must connect to components at both endpoints. Missing: %s", ', '.join(missing))
                 self.validation_error.emit(error_msg)
                 
                 # Reset tool state
@@ -589,22 +589,22 @@ class SegmentTool(DrawingTool):
                 return
 
             self.active = False
-            print("DEBUG: SegmentTool.finish - calling get_result()")
+            logger.debug("DEBUG: SegmentTool.finish - calling get_result()")
             result = self.get_result()
-            print(f"DEBUG: SegmentTool.finish - result: {result is not None}")
+            logger.debug("DEBUG: SegmentTool.finish - result: %s", result is not None)
             if result:
-                print("DEBUG: SegmentTool.finish - emitting finished signal")
+                logger.debug("DEBUG: SegmentTool.finish - emitting finished signal")
                 self.finished.emit(result)
             else:
-                print("DEBUG: SegmentTool.finish - no result to emit")
+                logger.debug("DEBUG: SegmentTool.finish - no result to emit")
         else:
-            print("DEBUG: SegmentTool.finish - tool is NOT active, skipping")
+            logger.debug("DEBUG: SegmentTool.finish - tool is NOT active, skipping")
                 
     def get_result(self):
         """Get segment information"""
-        print(f"DEBUG: get_result - method called")
+        logger.debug("DEBUG: get_result - method called")
         if not self.start_point or not self.current_point:
-            print(f"DEBUG: get_result - no start or current point")
+            logger.debug("DEBUG: get_result - no start or current point")
             return None
         
         # Get base coordinates from points (already snapped to component centers if connected)
@@ -615,12 +615,12 @@ class SegmentTool(DrawingTool):
         if self.from_component:
             x1 = int(self.from_component.get('x', x1))
             y1 = int(self.from_component.get('y', y1))
-            print(f"DEBUG: Using from_component coordinates: ({x1}, {y1})")
+            logger.debug("DEBUG: Using from_component coordinates: (%s, %s)", x1, y1)
         
         if self.to_component:
             x2 = int(self.to_component.get('x', x2))
             y2 = int(self.to_component.get('y', y2))
-            print(f"DEBUG: Using to_component coordinates: ({x2}, {y2})")
+            logger.debug("DEBUG: Using to_component coordinates: (%s, %s)", x2, y2)
         
         # Only apply axis snapping if NOT connected to components
         # This preserves the exact component positions
@@ -635,7 +635,7 @@ class SegmentTool(DrawingTool):
         
         length_pixels = math.sqrt((x2 - x1)**2 + (y2 - y1)**2)
         
-        print(f"DEBUG: get_result - length_pixels: {length_pixels}")
+        logger.debug("DEBUG: get_result - length_pixels: %s", length_pixels)
         
         if length_pixels > 10:  # Minimum segment length (reduced for precise connections)
             # Prevent self-connections
@@ -645,10 +645,10 @@ class SegmentTool(DrawingTool):
                 to_comp_id = self.to_component.get('_element_id') or f"{self.to_component.get('x', 0)}_{self.to_component.get('y', 0)}_{self.to_component.get('component_type', 'unknown')}"
                 
                 if from_comp_id == to_comp_id:
-                    print(f"DEBUG: get_result - preventing self-connection")
+                    logger.debug("DEBUG: get_result - preventing self-connection")
                     return None
                 else:
-                    print(f"DEBUG: get_result - components are different, allowing connection")
+                    logger.debug("DEBUG: get_result - components are different, allowing connection")
             
             result = {
                 'type': 'segment',
@@ -661,16 +661,16 @@ class SegmentTool(DrawingTool):
                 'to_component': self.to_component
             }
             
-            print(f"DEBUG: Segment result - from_component: {self.from_component is not None}, to_component: {self.to_component is not None}")
+            logger.debug("DEBUG: Segment result - from_component: %s, to_component: %s", self.from_component is not None, self.to_component is not None)
             if self.from_component:
-                print(f"DEBUG: From component: {self.from_component.get('component_type', 'unknown')} at ({self.from_component.get('x', 0)}, {self.from_component.get('y', 0)})")
+                logger.debug("DEBUG: From component: %s at (%s, %s)", self.from_component.get('component_type', 'unknown'), self.from_component.get('x', 0), self.from_component.get('y', 0))
             if self.to_component:
-                print(f"DEBUG: To component: {self.to_component.get('component_type', 'unknown')} at ({self.to_component.get('x', 0)}, {self.to_component.get('y', 0)})")
+                logger.debug("DEBUG: To component: %s at (%s, %s)", self.to_component.get('component_type', 'unknown'), self.to_component.get('x', 0), self.to_component.get('y', 0))
             
-            print(f"DEBUG: get_result - returning valid segment result")
+            logger.debug("DEBUG: get_result - returning valid segment result")
             return result
         else:
-            print(f"DEBUG: get_result - segment too short ({length_pixels} pixels)")
+            logger.debug("DEBUG: get_result - segment too short (%s pixels)", length_pixels)
         return None
         
     def _draw_tag(self, painter, x, y, text, color):
@@ -897,21 +897,21 @@ class PolygonTool(DrawingTool):
                 distance_to_first = (dx_first * dx_first + dy_first * dy_first) ** 0.5
                 
                 if distance_to_first <= 15:  # Close tolerance
-                    print("DEBUG: Closing polygon by snapping to first vertex")
+                    logger.debug("DEBUG: Closing polygon by snapping to first vertex")
                     self._closed = True
                 else:
                     # Add final point if not too close to last
                     if distance > 5:
                         self.vertices.append(QPoint(point.x(), point.y()))
-                        print(f"DEBUG: Added final vertex, total vertices: {len(self.vertices)}")
+                        logger.debug("DEBUG: Added final vertex, total vertices: %s", len(self.vertices))
         
         self.active = False
         result = self.get_result()
         if result:
-            print(f"DEBUG: PolygonTool emitting result with {len(result.get('points', []))} points")
+            logger.debug("DEBUG: PolygonTool emitting result with %s points", len(result.get('points', [])))
             self.finished.emit(result)
         else:
-            print("DEBUG: PolygonTool - no valid result to emit")
+            logger.debug("DEBUG: PolygonTool - no valid result to emit")
 
     def draw_preview(self, painter):
         if not self.active:
@@ -1041,7 +1041,7 @@ class DrawingToolManager(QObject):
         
     def finish_tool(self, point):
         """Finish current tool operation"""
-        print(f"DEBUG: finish_tool - calling current_tool.finish({point.x()}, {point.y()})")
+        logger.debug("DEBUG: finish_tool - calling current_tool.finish(%s, %s)", point.x(), point.y())
         self.current_tool.finish(point)
         
     def cancel_tool(self):

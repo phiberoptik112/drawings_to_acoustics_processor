@@ -2,6 +2,7 @@
 HVAC Segment Dialog - Configure duct segments with fittings and acoustic properties
 """
 
+import logging
 from typing import Union, Optional
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QLabel, QLineEdit, QTextEdit, QComboBox, 
@@ -21,6 +22,8 @@ from calculations.hvac_noise_engine import HVACNoiseEngine
 from help import HelpMixin
 from utils.settings_manager import get_settings_manager
 from utils.platform_utils import env_flag
+
+logger = logging.getLogger(__name__)
 
 
 class FittingTableWidget(QTableWidget):
@@ -123,7 +126,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             import os
             debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             if debug_enabled:
-                print(f"DEBUG_SEG: Dialog received segment ID {segment_id}, loading from database")
+                logger.debug("DEBUG_SEG: Dialog received segment ID %s, loading from database", segment_id)
             
             try:
                 from models.database import get_hvac_session
@@ -151,10 +154,10 @@ class HVACSegmentDialog(HelpMixin, QDialog):
                     fittings = list(segment.fittings)
                     
                     if debug_enabled:
-                        print(f"DEBUG_SEG: Successfully loaded segment {segment_id} from database:")
-                        print(f"DEBUG_SEG:   length = {segment.length}")
-                        print(f"DEBUG_SEG:   duct_width = {segment.duct_width}")
-                        print(f"DEBUG_SEG:   duct_height = {segment.duct_height}")
+                        logger.debug("DEBUG_SEG: Successfully loaded segment %s from database:", segment_id)
+                        logger.debug("DEBUG_SEG:   length = %s", segment.length)
+                        logger.debug("DEBUG_SEG:   duct_width = %s", segment.duct_width)
+                        logger.debug("DEBUG_SEG:   duct_height = %s", segment.duct_height)
                         
                     # Store the loaded data in case the segment becomes detached
                     self._segment_data = {
@@ -177,7 +180,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
                         
             except Exception as e:
                 if debug_enabled:
-                    print(f"DEBUG_SEG: Failed to load segment {segment_id}: {e}")
+                    logger.debug("DEBUG_SEG: Failed to load segment %s: %s", segment_id, e)
                 # Fall back to None to create new segment
                 segment = None
         
@@ -281,7 +284,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             import os
             debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             if debug_enabled:
-                print("DEBUG_SEG_INIT: Calling initial refresh_context (pre-load)")
+                logger.debug("DEBUG_SEG_INIT: Calling initial refresh_context (pre-load)")
             self.refresh_context()
         except Exception:
             pass
@@ -664,29 +667,29 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
-            print(f"\nDEBUG_SEG_CONTEXT: Refreshing context for segment dialog")
-            print(f"DEBUG_SEG_CONTEXT: Current UI values:")
-            print(f"DEBUG_SEG_CONTEXT:   length = {self.length_spin.value()}")
-            print(f"DEBUG_SEG_CONTEXT:   width = {self.width_spin.value()}")
-            print(f"DEBUG_SEG_CONTEXT:   height = {self.height_spin.value()}")
-            print(f"DEBUG_SEG_CONTEXT:   shape = {self.shape_combo.currentText()}")
+            logger.debug("\nDEBUG_SEG_CONTEXT: Refreshing context for segment dialog")
+            logger.debug("DEBUG_SEG_CONTEXT: Current UI values:")
+            logger.debug("DEBUG_SEG_CONTEXT:   length = %s", self.length_spin.value())
+            logger.debug("DEBUG_SEG_CONTEXT:   width = %s", self.width_spin.value())
+            logger.debug("DEBUG_SEG_CONTEXT:   height = %s", self.height_spin.value())
+            logger.debug("DEBUG_SEG_CONTEXT:   shape = %s", self.shape_combo.currentText())
         
         try:
             up_dba, _ = self._get_upstream_context()
             self.upstream_noise_label.setText(f"Upstream: {up_dba:.1f} dB(A)")
             
             if debug_enabled:
-                print(f"DEBUG_SEG_CONTEXT: Upstream context calculated: {up_dba:.1f} dB(A)")
+                logger.debug("DEBUG_SEG_CONTEXT: Upstream context calculated: %.1f dB(A)", up_dba)
             
             self._recalc_upstream_auto()
             self._recalc_downstream_context_and_auto()
             
             if debug_enabled:
-                print(f"DEBUG_SEG_CONTEXT: Context refresh completed\n")
+                logger.debug("DEBUG_SEG_CONTEXT: Context refresh completed\n")
                 
         except Exception as e:
             if debug_enabled:
-                print(f"DEBUG_SEG_CONTEXT: Error during context refresh: {e}")
+                logger.debug("DEBUG_SEG_CONTEXT: Error during context refresh: %s", e)
                 import traceback
                 traceback.print_exc()
     
@@ -723,20 +726,20 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
-            print(f"\nDEBUG_SEG_CHANGE: Segment UI values changed, refreshing context")
-            print(f"DEBUG_SEG_CHANGE: Triggered by: {args if args else 'unknown'}")
+            logger.debug("\nDEBUG_SEG_CHANGE: Segment UI values changed, refreshing context")
+            logger.debug("DEBUG_SEG_CHANGE: Triggered by: %s", args if args else 'unknown')
         
         try:
             # Update the in-memory segment only after UI is ready
             if self._ui_ready and self.is_editing and self.segment:
                 if debug_enabled:
-                    print(f"DEBUG_SEG_CHANGE: Updating in-memory segment before context refresh")
+                    logger.debug("DEBUG_SEG_CHANGE: Updating in-memory segment before context refresh")
                 self.update_segment_properties(self.segment)
             
             self.refresh_context()
         except Exception as e:
             if debug_enabled:
-                print(f"DEBUG_SEG_CHANGE: Error during segment change handling: {e}")
+                logger.debug("DEBUG_SEG_CHANGE: Error during segment change handling: %s", e)
     
     def on_upstream_fitting_changed(self, *args):
         self._recalc_upstream_auto()
@@ -791,21 +794,21 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         
         if not self.segment:
             if debug_enabled:
-                print("DEBUG_SEG: No segment to load")
+                logger.debug("DEBUG_SEG: No segment to load")
             return
         
         if debug_enabled:
-            print(f"\nDEBUG_SEG: Loading segment data for segment ID {getattr(self.segment, 'id', 'unknown')}")
-            print(f"DEBUG_SEG: segment.length = {getattr(self.segment, 'length', 'missing')}")
-            print(f"DEBUG_SEG: segment.duct_width = {getattr(self.segment, 'duct_width', 'missing')}")
-            print(f"DEBUG_SEG: segment.duct_height = {getattr(self.segment, 'duct_height', 'missing')}")
-            print(f"DEBUG_SEG: segment.duct_shape = {getattr(self.segment, 'duct_shape', 'missing')}")
-            print(f"DEBUG_SEG: segment attributes: {[attr for attr in dir(self.segment) if not attr.startswith('_')]}")
+            logger.debug("\nDEBUG_SEG: Loading segment data for segment ID %s", getattr(self.segment, 'id', 'unknown'))
+            logger.debug("DEBUG_SEG: segment.length = %s", getattr(self.segment, 'length', 'missing'))
+            logger.debug("DEBUG_SEG: segment.duct_width = %s", getattr(self.segment, 'duct_width', 'missing'))
+            logger.debug("DEBUG_SEG: segment.duct_height = %s", getattr(self.segment, 'duct_height', 'missing'))
+            logger.debug("DEBUG_SEG: segment.duct_shape = %s", getattr(self.segment, 'duct_shape', 'missing'))
+            logger.debug("DEBUG_SEG: segment attributes: %s", [attr for attr in dir(self.segment) if not attr.startswith('_')])
         
         # Check if we have cached segment data from constructor loading
         if hasattr(self, '_segment_data') and self._segment_data:
             if debug_enabled:
-                print("DEBUG_SEG: Using cached segment data from constructor")
+                logger.debug("DEBUG_SEG: Using cached segment data from constructor")
             data = self._segment_data
             # Ensure we don't set zero values for critical dimensions
             length_val = float(data.get('length', 0) or 0)
@@ -815,18 +818,18 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             # Use reasonable defaults if values are zero or missing
             if length_val <= 0:
                 length_val = 10.0  # Default 10 ft
-                print(f"DEBUG_SEG: length 0, setting default length value to {length_val}")
+                logger.debug("DEBUG_SEG: length 0, setting default length value to %s", length_val)
             if width_val <= 0:
                 width_val = 12.0   # Default 12 in
-                print(f"DEBUG_SEG: width 0, setting default width value to {width_val}")
+                logger.debug("DEBUG_SEG: width 0, setting default width value to %s", width_val)
             if height_val <= 0:
                 height_val = 8.0   # Default 8 in
-                print(f"DEBUG_SEG: height 0, setting default height value to {height_val}")
+                logger.debug("DEBUG_SEG: height 0, setting default height value to %s", height_val)
                 height_val = 8.0   # Default 8 in
             
             # Only set UI fields after computing sane defaults, and log before setting
             if debug_enabled:
-                print(f"DEBUG_SEG: UI about to receive values (cached): length={length_val}, width={width_val}, height={height_val}")
+                logger.debug("DEBUG_SEG: UI about to receive values (cached): length=%s, width=%s, height=%s", length_val, width_val, height_val)
             self.length_spin.blockSignals(True)
             self.length_spin.setValue(length_val)
             self.length_spin.blockSignals(False)
@@ -860,13 +863,13 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             self.diameter_spin.blockSignals(False)
             
             if debug_enabled:
-                print(f"DEBUG_SEG: Applied cached values: length={length_val}, width={width_val}, height={height_val}")
+                logger.debug("DEBUG_SEG: Applied cached values: length=%s, width=%s, height=%s", length_val, width_val, height_val)
             
             # This print is now inside the value setting block above
         else:
             # Fallback to direct segment access (original logic)
             if debug_enabled:
-                print("DEBUG_SEG: Using direct segment access (fallback)")
+                logger.debug("DEBUG_SEG: Using direct segment access (fallback)")
             # Ensure we don't set zero values for critical dimensions
             length_val = float(getattr(self.segment, 'length', 0) or 0)
             width_val = float(getattr(self.segment, 'duct_width', 12) or 12)
@@ -881,7 +884,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
                 height_val = 8.0   # Default 8 in
             
             if debug_enabled:
-                print(f"DEBUG_SEG: UI about to receive values (direct): length={length_val}, width={width_val}, height={height_val}")
+                logger.debug("DEBUG_SEG: UI about to receive values (direct): length=%s, width=%s, height=%s", length_val, width_val, height_val)
             self.length_spin.blockSignals(True)
             self.length_spin.setValue(length_val)
             self.length_spin.blockSignals(False)
@@ -914,7 +917,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             self.diameter_spin.blockSignals(False)
             
             if debug_enabled:
-                print(f"DEBUG_SEG: Applied direct values: length={length_val}, width={width_val}, height={height_val}")
+                logger.debug("DEBUG_SEG: Applied direct values: length=%s, width=%s, height=%s", length_val, width_val, height_val)
         
         # Get duct_type and other properties from cache or segment
         duct_type = None
@@ -998,20 +1001,20 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             pass
         # Final UI validation and debugging
         if debug_enabled:
-            print(f"DEBUG_SEG: Final UI state after load_segment_data:")
-            print(f"DEBUG_SEG:   length_spin.value() = {self.length_spin.value()}")
-            print(f"DEBUG_SEG:   width_spin.value() = {self.width_spin.value()}")
-            print(f"DEBUG_SEG:   height_spin.value() = {self.height_spin.value()}")
-            print(f"DEBUG_SEG:   shape_combo.currentText() = '{self.shape_combo.currentText()}'")
-            print(f"DEBUG_SEG:   duct_type_combo.currentText() = '{self.duct_type_combo.currentText()}'")
+            logger.debug("DEBUG_SEG: Final UI state after load_segment_data:")
+            logger.debug("DEBUG_SEG:   length_spin.value() = %s", self.length_spin.value())
+            logger.debug("DEBUG_SEG:   width_spin.value() = %s", self.width_spin.value())
+            logger.debug("DEBUG_SEG:   height_spin.value() = %s", self.height_spin.value())
+            logger.debug("DEBUG_SEG:   shape_combo.currentText() = '%s'", self.shape_combo.currentText())
+            logger.debug("DEBUG_SEG:   duct_type_combo.currentText() = '%s'", self.duct_type_combo.currentText())
             
             # Check if values are still zeros (problem detection)
             if self.length_spin.value() == 0:
-                print(f"DEBUG_SEG: WARNING - Length is still 0 after loading!")
+                logger.debug("DEBUG_SEG: WARNING - Length is still 0 after loading!")
             if self.width_spin.value() == 0:
-                print(f"DEBUG_SEG: WARNING - Width is still 0 after loading!")
+                logger.debug("DEBUG_SEG: WARNING - Width is still 0 after loading!")
             if self.height_spin.value() == 0:
-                print(f"DEBUG_SEG: WARNING - Height is still 0 after loading!")
+                logger.debug("DEBUG_SEG: WARNING - Height is still 0 after loading!")
         
         # Mark UI ready and then refresh computed context to display labels
         try:
@@ -1019,10 +1022,10 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             self.refresh_context()
         except Exception as e:
             if debug_enabled:
-                print(f"DEBUG_SEG: Error during context refresh: {e}")
+                logger.debug("DEBUG_SEG: Error during context refresh: %s", e)
         
         if debug_enabled:
-            print(f"DEBUG_SEG: load_segment_data completed\n")
+            logger.debug("DEBUG_SEG: load_segment_data completed\n")
     
     def reload_segment_from_database(self):
         """Reload segment data from database to reflect any external updates"""
@@ -1031,18 +1034,18 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         
         if not self.is_editing or not self.segment:
             if debug_enabled:
-                print("DEBUG_SEG_RELOAD: No segment to reload")
+                logger.debug("DEBUG_SEG_RELOAD: No segment to reload")
             return
         
         try:
             segment_id = getattr(self.segment, 'id', None)
             if not segment_id:
                 if debug_enabled:
-                    print("DEBUG_SEG_RELOAD: No segment ID available")
+                    logger.debug("DEBUG_SEG_RELOAD: No segment ID available")
                 return
             
             if debug_enabled:
-                print(f"\nDEBUG_SEG_RELOAD: Reloading segment {segment_id} from database")
+                logger.debug("\nDEBUG_SEG_RELOAD: Reloading segment %s from database", segment_id)
             
             from models.database import get_hvac_session
             from models.hvac import HVACSegment
@@ -1062,7 +1065,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
                 
                 if not fresh_segment:
                     if debug_enabled:
-                        print(f"DEBUG_SEG_RELOAD: Segment {segment_id} not found in database")
+                        logger.debug("DEBUG_SEG_RELOAD: Segment %s not found in database", segment_id)
                     return
                 
                 # Cache the fresh data for loading
@@ -1088,21 +1091,21 @@ class HVACSegmentDialog(HelpMixin, QDialog):
                 self.segment = fresh_segment
                 
                 if debug_enabled:
-                    print(f"DEBUG_SEG_RELOAD: Reloaded segment data:")
-                    print(f"DEBUG_SEG_RELOAD:   length = {fresh_segment.length}")
-                    print(f"DEBUG_SEG_RELOAD:   duct_width = {fresh_segment.duct_width}")
-                    print(f"DEBUG_SEG_RELOAD:   duct_height = {fresh_segment.duct_height}")
-                    print(f"DEBUG_SEG_RELOAD:   duct_shape = {fresh_segment.duct_shape}")
+                    logger.debug("DEBUG_SEG_RELOAD: Reloaded segment data:")
+                    logger.debug("DEBUG_SEG_RELOAD:   length = %s", fresh_segment.length)
+                    logger.debug("DEBUG_SEG_RELOAD:   duct_width = %s", fresh_segment.duct_width)
+                    logger.debug("DEBUG_SEG_RELOAD:   duct_height = %s", fresh_segment.duct_height)
+                    logger.debug("DEBUG_SEG_RELOAD:   duct_shape = %s", fresh_segment.duct_shape)
             
             # Reload the UI with fresh data
             self.load_segment_data()
             
             if debug_enabled:
-                print(f"DEBUG_SEG_RELOAD: UI reloaded with fresh database data\n")
+                logger.debug("DEBUG_SEG_RELOAD: UI reloaded with fresh database data\n")
             
         except Exception as e:
             if debug_enabled:
-                print(f"DEBUG_SEG_RELOAD: Error reloading segment: {e}")
+                logger.debug("DEBUG_SEG_RELOAD: Error reloading segment: %s", e)
                 import traceback
                 traceback.print_exc()
     
@@ -1170,8 +1173,8 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
-            print(f"DEBUG_SEG_SAVE: Applying changes to segment ID {segment.id}")
-            print(f"DEBUG_SEG_SAVE: Current UI values:")
+            logger.debug("DEBUG_SEG_SAVE: Applying changes to segment ID %s", segment.id)
+            logger.debug("DEBUG_SEG_SAVE: Current UI values:")
             print(f"  length = {self.length_spin.value()}")
             print(f"  width = {self.width_spin.value()}")
             print(f"  height = {self.height_spin.value()}")
@@ -1194,7 +1197,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         self.update_segment_fittings(segment, session)
         
         if debug_enabled:
-            print(f"DEBUG_SEG_SAVE: Applied changes successfully")
+            logger.debug("DEBUG_SEG_SAVE: Applied changes successfully")
     
     def create_new_segment(self):
         """Create a new segment instance from UI values"""
@@ -1222,16 +1225,16 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
-            print(f"DEBUG_SEG_SAVE: Triggering path recalculation for path {self.hvac_path_id}")
+            logger.debug("DEBUG_SEG_SAVE: Triggering path recalculation for path %s", self.hvac_path_id)
         
         try:
             if hasattr(self, 'path_calculator') and self.hvac_path_id:
                 self.path_calculator.calculate_path_noise(self.hvac_path_id)
                 if debug_enabled:
-                    print(f"DEBUG_SEG_SAVE: Path recalculation completed")
+                    logger.debug("DEBUG_SEG_SAVE: Path recalculation completed")
         except Exception as calc_e:
             if debug_enabled:
-                print(f"DEBUG_SEG_SAVE: Path recalculation failed: {calc_e}")
+                logger.debug("DEBUG_SEG_SAVE: Path recalculation failed: %s", calc_e)
     
     def update_segment_properties(self, segment):
         """Update segment properties - now deprecated in favor of direct updates in save_segment"""
@@ -1239,8 +1242,8 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
-            print(f"DEBUG_SEG_UPDATE: update_segment_properties called (deprecated method)")
-            print(f"DEBUG_SEG_UPDATE: Segment ID: {getattr(segment, 'id', 'unknown')}")
+            logger.debug("DEBUG_SEG_UPDATE: update_segment_properties called (deprecated method)")
+            logger.debug("DEBUG_SEG_UPDATE: Segment ID: %s", getattr(segment, 'id', 'unknown'))
         
         # This method is now only used for in-memory updates during context calculations
         # Actual database updates are handled directly in save_segment to avoid session issues
@@ -1259,7 +1262,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             segment.fitting_additions = self.fitting_additions_spin.value()
             
             if debug_enabled:
-                print(f"DEBUG_SEG_UPDATE: In-memory update complete")
+                logger.debug("DEBUG_SEG_UPDATE: In-memory update complete")
     
     def update_segment_fittings(self, segment, session):
         """Update segment fittings"""

@@ -2,6 +2,7 @@
 HVAC Path Dialog - Create and manage complete HVAC paths with components and segments
 """
 
+import logging
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QGridLayout, QLabel, QLineEdit, QTextEdit, QComboBox,
                              QPushButton, QGroupBox, QDoubleSpinBox,
@@ -28,6 +29,8 @@ from utils.settings_manager import get_settings_manager
 from ui.widgets.path_sequence_widget import PathSequenceWidget
 from ui.widgets.nc_results_table import NCResultsTableWidget
 from utils.platform_utils import env_flag
+
+logger = logging.getLogger(__name__)
 
 
 class ComponentListWidget(QListWidget):
@@ -158,7 +161,7 @@ class HVACPathDialog(HelpMixin, QDialog):
     
     def set_drawing_data(self, components, segments, drawing_id, page_number=1):
         """Set drawing data for creating path from drawing elements"""
-        print(f"DEBUG: set_drawing_data called with {len(components)} components and {len(segments)} segments, page={page_number}")
+        logger.debug("DEBUG: set_drawing_data called with %s components and %s segments, page=%s", len(components), len(segments), page_number)
         
         self.drawing_components = components
         self.drawing_segments = segments
@@ -168,7 +171,7 @@ class HVACPathDialog(HelpMixin, QDialog):
         # Convert drawing components to dialog format
         self.components = []
         for comp_data in components:
-            print(f"DEBUG: Processing component: {comp_data.get('component_type', 'unknown')} at ({comp_data.get('x', 0)}, {comp_data.get('y', 0)})")
+            logger.debug("DEBUG: Processing component: %s at (%s, %s)", comp_data.get('component_type', 'unknown'), comp_data.get('x', 0), comp_data.get('y', 0))
             # Create a simple component object for the dialog
             component = type('Component', (), {
                 'id': len(self.components) + 1,
@@ -183,7 +186,7 @@ class HVACPathDialog(HelpMixin, QDialog):
         # Convert drawing segments to dialog format
         self.segments = []
         for i, seg_data in enumerate(segments):
-            print(f"DEBUG: Processing segment {i}: from_component={seg_data.get('from_component') is not None}, to_component={seg_data.get('to_component') is not None}")
+            logger.debug("DEBUG: Processing segment %s: from_component=%s, to_component=%s", i, seg_data.get('from_component') is not None, seg_data.get('to_component') is not None)
             
             # Find connected components
             from_comp = None
@@ -191,14 +194,14 @@ class HVACPathDialog(HelpMixin, QDialog):
             
             if seg_data.get('from_component'):
                 from_comp = self.find_component_by_data(seg_data['from_component'])
-                print(f"DEBUG: Found from_component: {from_comp is not None}")
+                logger.debug("DEBUG: Found from_component: %s", from_comp is not None)
             if seg_data.get('to_component'):
                 to_comp = self.find_component_by_data(seg_data['to_component'])
-                print(f"DEBUG: Found to_component: {to_comp is not None}")
+                logger.debug("DEBUG: Found to_component: %s", to_comp is not None)
             
             # Accept segments with at least one component connection
             if from_comp or to_comp:
-                print(f"DEBUG: Creating segment {i} from {from_comp.component_type if from_comp else 'None'} to {to_comp.component_type if to_comp else 'None'}")
+                logger.debug("DEBUG: Creating segment %s from %s to %s", i, from_comp.component_type if from_comp else 'None', to_comp.component_type if to_comp else 'None')
                 # Create a simple segment object for the dialog
                 segment = type('Segment', (), {
                     'id': len(self.segments) + 1,
@@ -220,9 +223,9 @@ class HVACPathDialog(HelpMixin, QDialog):
                 })()
                 self.segments.append(segment)
             else:
-                print(f"DEBUG: Skipping segment {i} - no component connections")
+                logger.debug("DEBUG: Skipping segment %s - no component connections", i)
         
-        print(f"DEBUG: Created {len(self.components)} dialog components and {len(self.segments)} dialog segments")
+        logger.debug("DEBUG: Created %s dialog components and %s dialog segments", len(self.components), len(self.segments))
         
         # Update the UI
         self.update_component_list()
@@ -1609,7 +1612,7 @@ class HVACPathDialog(HelpMixin, QDialog):
             if matched_unit:
                 import os
                 if env_flag('HVAC_DEBUG_EXPORT'):
-                    print(f"DEBUG: Path dialog suggests unit '{matched_unit.name}' for component '{getattr(component, 'name', 'unnamed')}'")
+                    logger.debug("DEBUG: Path dialog suggests unit '%s' for component '%s'", matched_unit.name, getattr(component, 'name', 'unnamed'))
                 
                 # Show suggestion dialog
                 from PySide6.QtWidgets import QMessageBox
@@ -1644,7 +1647,7 @@ class HVACPathDialog(HelpMixin, QDialog):
         except Exception as e:
             import os
             if env_flag('HVAC_DEBUG_EXPORT'):
-                print(f"DEBUG: Mechanical unit suggestion failed: {e}")
+                logger.debug("DEBUG: Mechanical unit suggestion failed: %s", e)
         
         return False
 
@@ -1746,13 +1749,13 @@ class HVACPathDialog(HelpMixin, QDialog):
             import os
             debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             if debug_enabled:
-                print(f"\nDEBUG_UI: load_path_data loaded {len(self.segments)} segments:")
+                logger.debug("\nDEBUG_UI: load_path_data loaded %s segments:", len(self.segments))
                 for i, seg in enumerate(self.segments):
-                    print(f"DEBUG_UI: Segment {i+1} (ID {seg.id}):")
-                    print(f"DEBUG_UI:   length = {getattr(seg, 'length', 'missing')}")
-                    print(f"DEBUG_UI:   duct_width = {getattr(seg, 'duct_width', 'missing')}")
-                    print(f"DEBUG_UI:   duct_height = {getattr(seg, 'duct_height', 'missing')}")
-                    print(f"DEBUG_UI:   duct_shape = {getattr(seg, 'duct_shape', 'missing')}")
+                    logger.debug("DEBUG_UI: Segment %s (ID %s):", i + 1, seg.id)
+                    logger.debug("DEBUG_UI:   length = %s", getattr(seg, 'length', 'missing'))
+                    logger.debug("DEBUG_UI:   duct_width = %s", getattr(seg, 'duct_width', 'missing'))
+                    logger.debug("DEBUG_UI:   duct_height = %s", getattr(seg, 'duct_height', 'missing'))
+                    logger.debug("DEBUG_UI:   duct_shape = %s", getattr(seg, 'duct_shape', 'missing'))
             
             # Components used by this path, in traversal order
             self.components = ordered_components
@@ -1863,7 +1866,7 @@ class HVACPathDialog(HelpMixin, QDialog):
         except Exception as e:
             import os
             if env_flag('HVAC_DEBUG_EXPORT'):
-                print(f"DEBUG: Segment ordering in dialog failed: {e}, using stored order")
+                logger.debug("DEBUG: Segment ordering in dialog failed: %s, using stored order", e)
             # Fallback to stored order
             self.segments = sorted(list(self.segments), key=lambda s: getattr(s, 'segment_order', 0))
 
@@ -1901,7 +1904,7 @@ class HVACPathDialog(HelpMixin, QDialog):
             session.close()
             import os
             if env_flag('HVAC_DEBUG_EXPORT'):
-                print(f"DEBUG_UI: Reloaded {len(self.segments)} segments from DB after edit")
+                logger.debug("DEBUG_UI: Reloaded %s segments from DB after edit", len(self.segments))
         except Exception as e:
             try:
                 session.close()
@@ -1909,7 +1912,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                 pass
             import os
             if env_flag('HVAC_DEBUG_EXPORT'):
-                print(f"DEBUG_UI: Failed to reload segments from DB: {e}")
+                logger.debug("DEBUG_UI: Failed to reload segments from DB: %s", e)
 
     def _refresh_segments_if_needed(self):
         """Refresh segments from database if they appear to be detached or missing data"""
@@ -1932,7 +1935,7 @@ class HVACPathDialog(HelpMixin, QDialog):
             
             if needs_refresh:
                 if debug_enabled:
-                    print(f"DEBUG_UI: Segments appear to be missing data, refreshing from database...")
+                    logger.debug("DEBUG_UI: Segments appear to be missing data, refreshing from database...")
                 
                 # Re-load segments from database with proper eager loading
                 from models.database import get_session
@@ -1956,16 +1959,16 @@ class HVACPathDialog(HelpMixin, QDialog):
                     if fresh_segments:
                         self.segments = list(fresh_segments)
                         if debug_enabled:
-                            print(f"DEBUG_UI: Refreshed {len(self.segments)} segments from database")
+                            logger.debug("DEBUG_UI: Refreshed %s segments from database", len(self.segments))
                             for i, seg in enumerate(self.segments):
-                                print(f"DEBUG_UI: Refreshed Segment {i+1}: length={seg.length}, width={seg.duct_width}")
+                                logger.debug("DEBUG_UI: Refreshed Segment %s: length=%s, width=%s", i + 1, seg.length, seg.duct_width)
                 
                 finally:
                     session.close()
                     
         except Exception as e:
             if debug_enabled:
-                print(f"DEBUG_UI: Could not refresh segments: {e}")
+                logger.debug("DEBUG_UI: Could not refresh segments: %s", e)
     
     def update_summary(self):
         """Update the path summary"""
@@ -2553,7 +2556,7 @@ class HVACPathDialog(HelpMixin, QDialog):
             except Exception as e:
                 import os
                 if env_flag('HVAC_DEBUG_EXPORT'):
-                    print(f"DEBUG: Could not suggest mechanical unit: {e}")
+                    logger.debug("DEBUG: Could not suggest mechanical unit: %s", e)
         
         self.update_component_list()
         self.update_summary()
@@ -2592,7 +2595,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                 # We have a segment ID, load from database
                 segment_id = segment_data
                 if debug_enabled:
-                    print(f"DEBUG_UI: Got segment ID {segment_id} from list, loading from database")
+                    logger.debug("DEBUG_UI: Got segment ID %s from list, loading from database", segment_id)
                 
                 try:
                     from models.database import get_hvac_session
@@ -2621,10 +2624,10 @@ class HVACPathDialog(HelpMixin, QDialog):
                         _ = list(segment.fittings)  # Force load fittings
                         
                         if debug_enabled:
-                            print(f"DEBUG_UI: Loaded segment {segment_id} from database:")
-                            print(f"DEBUG_UI:   length = {segment.length}")
-                            print(f"DEBUG_UI:   duct_width = {segment.duct_width}")
-                            print(f"DEBUG_UI:   duct_height = {segment.duct_height}")
+                            logger.debug("DEBUG_UI: Loaded segment %s from database:", segment_id)
+                            logger.debug("DEBUG_UI:   length = %s", segment.length)
+                            logger.debug("DEBUG_UI:   duct_width = %s", segment.duct_width)
+                            logger.debug("DEBUG_UI:   duct_height = %s", segment.duct_height)
                             
                 except Exception as e:
                     QMessageBox.critical(self, "Database Error", f"Failed to load segment: {e}")
@@ -2638,7 +2641,7 @@ class HVACPathDialog(HelpMixin, QDialog):
             if isinstance(segment, int):
                 segment_id = segment
                 if debug_enabled:
-                    print(f"DEBUG_UI: Got segment ID {segment_id} as parameter, loading from database")
+                    logger.debug("DEBUG_UI: Got segment ID %s as parameter, loading from database", segment_id)
                 
                 try:
                     from models.database import get_hvac_session
@@ -2667,21 +2670,21 @@ class HVACPathDialog(HelpMixin, QDialog):
                         _ = list(segment.fittings)  # Force load fittings
                         
                         if debug_enabled:
-                            print(f"DEBUG_UI: Loaded segment {segment_id} from database (parameter):")
-                            print(f"DEBUG_UI:   length = {segment.length}")
-                            print(f"DEBUG_UI:   duct_width = {segment.duct_width}")
-                            print(f"DEBUG_UI:   duct_height = {segment.duct_height}")
+                            logger.debug("DEBUG_UI: Loaded segment %s from database (parameter):", segment_id)
+                            logger.debug("DEBUG_UI:   length = %s", segment.length)
+                            logger.debug("DEBUG_UI:   duct_width = %s", segment.duct_width)
+                            logger.debug("DEBUG_UI:   duct_height = %s", segment.duct_height)
                             
                 except Exception as e:
                     QMessageBox.critical(self, "Database Error", f"Failed to load segment: {e}")
                     return
         
         if debug_enabled:
-            print(f"DEBUG_UI: Final segment for dialog:")
-            print(f"DEBUG_UI: segment ID = {getattr(segment, 'id', 'unknown')}")
-            print(f"DEBUG_UI: segment.length = {getattr(segment, 'length', 'missing')}")
-            print(f"DEBUG_UI: segment.duct_width = {getattr(segment, 'duct_width', 'missing')}")
-            print(f"DEBUG_UI: segment.duct_height = {getattr(segment, 'duct_height', 'missing')}")
+            logger.debug("DEBUG_UI: Final segment for dialog:")
+            logger.debug("DEBUG_UI: segment ID = %s", getattr(segment, 'id', 'unknown'))
+            logger.debug("DEBUG_UI: segment.length = %s", getattr(segment, 'length', 'missing'))
+            logger.debug("DEBUG_UI: segment.duct_width = %s", getattr(segment, 'duct_width', 'missing'))
+            logger.debug("DEBUG_UI: segment.duct_height = %s", getattr(segment, 'duct_height', 'missing'))
         
         # Get component relationships safely
         try:
@@ -2695,22 +2698,20 @@ class HVACPathDialog(HelpMixin, QDialog):
             to_component = None
         
         if debug_enabled:
-            print(f"DEBUG_UI: Opening dialog with from_component={from_component}, to_component={to_component}")
-            print(f"DEBUG_UI: Final segment being passed to dialog:")
-            print(f"DEBUG_UI:   segment.length = {getattr(segment, 'length', 'missing')}")
-            print(f"DEBUG_UI:   segment.duct_width = {getattr(segment, 'duct_width', 'missing')}")
-            print(f"DEBUG_UI:   segment.duct_height = {getattr(segment, 'duct_height', 'missing')}")
+            logger.debug("DEBUG_UI: Opening dialog with from_component=%s, to_component=%s", from_component, to_component)
+            logger.debug("DEBUG_UI: Final segment being passed to dialog:")
+            logger.debug("DEBUG_UI:   segment.length = %s", getattr(segment, 'length', 'missing'))
+            logger.debug("DEBUG_UI:   segment.duct_width = %s", getattr(segment, 'duct_width', 'missing'))
+            logger.debug("DEBUG_UI:   segment.duct_height = %s", getattr(segment, 'duct_height', 'missing'))
         
         if env_flag('HVAC_DEBUG_EXPORT'):
-            print("DEBUG_UI: Opening HVACSegmentDialog (pre) with segment dims:",
-                  getattr(segment, 'duct_width', None), getattr(segment, 'duct_height', None))
+            logger.debug("DEBUG_UI: Opening HVACSegmentDialog (pre) with segment dims: %s %s", getattr(segment, 'duct_width', None), getattr(segment, 'duct_height', None))
         dialog = HVACSegmentDialog(self, self.path_id if self.path_id else None,
                                  from_component, to_component, segment)
         if env_flag('HVAC_DEBUG_EXPORT'):
             try:
                 seg_after = getattr(dialog, 'segment', None) or segment
-                print("DEBUG_UI: Returned from HVACSegmentDialog (post) dims:",
-                      getattr(seg_after, 'duct_width', None), getattr(seg_after, 'duct_height', None))
+                logger.debug("DEBUG_UI: Returned from HVACSegmentDialog (post) dims: %s %s", getattr(seg_after, 'duct_width', None), getattr(seg_after, 'duct_height', None))
             except Exception:
                 pass
         if dialog.exec() == QDialog.Accepted:
@@ -2747,7 +2748,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                 debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
                 
                 if debug_enabled:
-                    print(f"\nDEBUG_UI: Using database-backed path calculation for path_id={self.path_id}")
+                    logger.debug("\nDEBUG_UI: Using database-backed path calculation for path_id=%s", self.path_id)
                 
                 # Persist current element sequence (including silencers) to DB
                 # before running the DB-backed calculator, which reads element_sequence
@@ -2765,18 +2766,18 @@ class HVACPathDialog(HelpMixin, QDialog):
                         seq_session.close()
                     except Exception as seq_e:
                         if debug_enabled:
-                            print(f"DEBUG_UI: Failed to persist element sequence before calc: {seq_e}")
+                            logger.debug("DEBUG_UI: Failed to persist element sequence before calc: %s", seq_e)
                 
                 res = self.path_calculator.calculate_path_noise(int(self.path_id))
                 
                 if debug_enabled:
-                    print(f"DEBUG_UI: Path calculator returned:")
-                    print(f"DEBUG_UI:   result type: {type(res)}")
-                    print(f"DEBUG_UI:   calculation_valid: {res.calculation_valid}")
-                    print(f"DEBUG_UI:   source_noise: {res.source_noise}")
-                    print(f"DEBUG_UI:   terminal_noise: {res.terminal_noise}")
-                    print(f"DEBUG_UI:   error_message: {res.error_message}")
-                    print(f"DEBUG_UI:   segment_results count: {len(res.segment_results) if res.segment_results else 0}")
+                    logger.debug("DEBUG_UI: Path calculator returned:")
+                    logger.debug("DEBUG_UI:   result type: %s", type(res))
+                    logger.debug("DEBUG_UI:   calculation_valid: %s", res.calculation_valid)
+                    logger.debug("DEBUG_UI:   source_noise: %s", res.source_noise)
+                    logger.debug("DEBUG_UI:   terminal_noise: %s", res.terminal_noise)
+                    logger.debug("DEBUG_UI:   error_message: %s", res.error_message)
+                    logger.debug("DEBUG_UI:   segment_results count: %s", len(res.segment_results) if res.segment_results else 0)
                 
                 results = {
                     'calculation_valid': bool(res.calculation_valid),
@@ -2791,13 +2792,13 @@ class HVACPathDialog(HelpMixin, QDialog):
                 }
                 
                 if debug_enabled:
-                    print(f"DEBUG_UI: Converted to results dict:")
-                    print(f"DEBUG_UI:   calculation_valid: {results['calculation_valid']}")
+                    logger.debug("DEBUG_UI: Converted to results dict:")
+                    logger.debug("DEBUG_UI:   calculation_valid: %s", results['calculation_valid'])
                 
                 # If database-backed calculation failed, try direct calculation as fallback
                 if not results['calculation_valid']:
                     if debug_enabled:
-                        print(f"DEBUG_UI: Database-backed calculation failed, trying direct calculation fallback...")
+                        logger.debug("DEBUG_UI: Database-backed calculation failed, trying direct calculation fallback...")
                     
                     # Build path_data and try direct calculation
                     try:
@@ -2806,11 +2807,11 @@ class HVACPathDialog(HelpMixin, QDialog):
                             fallback_results = self.path_calculator.noise_calculator.calculate_hvac_path_noise(path_data)
                             if fallback_results.get('calculation_valid'):
                                 if debug_enabled:
-                                    print(f"DEBUG_UI: Fallback calculation succeeded! Using fallback results.")
+                                    logger.debug("DEBUG_UI: Fallback calculation succeeded! Using fallback results.")
                                 results = fallback_results
                     except Exception as e:
                         if debug_enabled:
-                            print(f"DEBUG_UI: Fallback calculation also failed: {e}")
+                            logger.debug("DEBUG_UI: Fallback calculation also failed: %s", e)
                 
                 self._last_element_results = results['path_elements']
                 self.display_analysis_results(results)
@@ -2824,7 +2825,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                 except Exception as e:
                     import os
                     if env_flag('HVAC_DEBUG_EXPORT'):
-                        print(f"DEBUG: Could not show validation results: {e}")
+                        logger.debug("DEBUG: Could not show validation results: %s", e)
                 
                 return
 
@@ -2930,20 +2931,20 @@ class HVACPathDialog(HelpMixin, QDialog):
             debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             
             if debug_enabled:
-                print(f"\nDEBUG_UI: About to call calculate_hvac_path_noise")
-                print(f"DEBUG_UI: path_data keys: {list(path_data.keys())}")
+                logger.debug("\nDEBUG_UI: About to call calculate_hvac_path_noise")
+                logger.debug("DEBUG_UI: path_data keys: %s", list(path_data.keys()))
                 if path_data.get('source_component'):
                     sc = path_data['source_component']
-                    print(f"DEBUG_UI: source_component octave_bands: {sc.get('octave_band_levels')}")
+                    logger.debug("DEBUG_UI: source_component octave_bands: %s", sc.get('octave_band_levels'))
             
             results = self.path_calculator.noise_calculator.calculate_hvac_path_noise(path_data)
             
             if debug_enabled:
-                print(f"DEBUG_UI: Received results from calculate_hvac_path_noise")
-                print(f"DEBUG_UI: results type: {type(results)}")
-                print(f"DEBUG_UI: results keys: {list(results.keys()) if isinstance(results, dict) else 'Not a dict'}")
+                logger.debug("DEBUG_UI: Received results from calculate_hvac_path_noise")
+                logger.debug("DEBUG_UI: results type: %s", type(results))
+                logger.debug("DEBUG_UI: results keys: %s", list(results.keys()) if isinstance(results, dict) else 'Not a dict')
                 if isinstance(results, dict):
-                    print(f"DEBUG_UI: calculation_valid in results: {results.get('calculation_valid')}")
+                    logger.debug("DEBUG_UI: calculation_valid in results: %s", results.get('calculation_valid'))
             
             self._last_element_results = results.get('path_elements', results.get('path_segments', [])) or []
             self.display_analysis_results(results)
@@ -2958,15 +2959,15 @@ class HVACPathDialog(HelpMixin, QDialog):
         debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
-            print(f"\nDEBUG_UI: display_analysis_results called")
-            print(f"DEBUG_UI: results keys: {list(results.keys())}")
-            print(f"DEBUG_UI: calculation_valid = {results.get('calculation_valid')}")
-            print(f"DEBUG_UI: source_noise = {results.get('source_noise')}")
-            print(f"DEBUG_UI: terminal_noise = {results.get('terminal_noise')}")
-            print(f"DEBUG_UI: nc_rating = {results.get('nc_rating')}")
-            print(f"DEBUG_UI: error = {results.get('error')}")
+            logger.debug("\nDEBUG_UI: display_analysis_results called")
+            logger.debug("DEBUG_UI: results keys: %s", list(results.keys()))
+            logger.debug("DEBUG_UI: calculation_valid = %s", results.get('calculation_valid'))
+            logger.debug("DEBUG_UI: source_noise = %s", results.get('source_noise'))
+            logger.debug("DEBUG_UI: terminal_noise = %s", results.get('terminal_noise'))
+            logger.debug("DEBUG_UI: nc_rating = %s", results.get('nc_rating'))
+            logger.debug("DEBUG_UI: error = %s", results.get('error'))
             if results.get('path_segments'):
-                print(f"DEBUG_UI: path_segments count = {len(results.get('path_segments'))}")
+                logger.debug("DEBUG_UI: path_segments count = %s", len(results.get('path_segments')))
         
         html = "<h3>HVAC Path Noise Analysis</h3>"
         
@@ -3167,7 +3168,7 @@ class HVACPathDialog(HelpMixin, QDialog):
             from utils.location_manager import LocationManager
             LocationManager.auto_sync_path_locations(path_id)
         except Exception as e:
-            print(f"DEBUG: Failed to sync path location bookmark: {e}")
+            logger.warning("Failed to sync path location bookmark: %s", e)
 
     def save_path(self):
         """Save the HVAC path"""
@@ -3240,7 +3241,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                         except Exception as seq_e:
                             import os
                             if env_flag('HVAC_DEBUG_EXPORT'):
-                                print(f"DEBUG: Failed to save element sequence from drawing: {seq_e}")
+                                logger.debug("DEBUG: Failed to save element sequence from drawing: %s", seq_e)
                         
                         session.commit()
                         # Assign updated object back for emit
@@ -3288,7 +3289,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                                 if sid is not None:
                                     order_map[sid] = idx
                             if debug_enabled:
-                                print(f"DEBUG_UI: Updating segment_order for {len(order_map)} segments on save")
+                                logger.debug("DEBUG_UI: Updating segment_order for %s segments on save", len(order_map))
                             # Load current DB segments and apply new order
                             db_segs = (
                                 session.query(HVACSegment)
@@ -3298,12 +3299,12 @@ class HVACPathDialog(HelpMixin, QDialog):
                             for s in db_segs:
                                 if s.id in order_map:
                                     if debug_enabled and getattr(s, 'segment_order', None) != order_map[s.id]:
-                                        print(f"DEBUG_UI: Segment {s.id} order {getattr(s, 'segment_order', None)} -> {order_map[s.id]}")
+                                        logger.debug("DEBUG_UI: Segment %s order %s -> %s", s.id, getattr(s, 'segment_order', None), order_map[s.id])
                                     s.segment_order = order_map[s.id]
                         except Exception as seg_e:
                             import os
                             if env_flag('HVAC_DEBUG_EXPORT'):
-                                print(f"DEBUG_UI: Failed to update segment ordering on save: {seg_e}")
+                                logger.debug("DEBUG_UI: Failed to update segment ordering on save: %s", seg_e)
                         
                         # Save element sequence if we have one
                         try:
@@ -3316,7 +3317,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                         except Exception as seq_e:
                             import os
                             if env_flag('HVAC_DEBUG_EXPORT'):
-                                print(f"DEBUG_UI: Failed to save element sequence: {seq_e}")
+                                logger.debug("DEBUG_UI: Failed to save element sequence: %s", seq_e)
                         
                         path = db_path
                         # Commit handled by context manager
@@ -3354,17 +3355,17 @@ class HVACPathDialog(HelpMixin, QDialog):
                             # Debug logging for save ordering
                             import os
                             if env_flag('HVAC_DEBUG_EXPORT'):
-                                print(f"DEBUG: Saving {len(ordered_segments)} segments in ordered sequence")
+                                logger.debug("DEBUG: Saving %s segments in ordered sequence", len(ordered_segments))
                                 for i, seg in enumerate(ordered_segments):
                                     seg_id = getattr(seg, 'id', f'new_{i}')
                                     from_id = getattr(seg, 'from_component_id', None) or (getattr(getattr(seg, 'from_component', None), 'id', None))
                                     to_id = getattr(seg, 'to_component_id', None) or (getattr(getattr(seg, 'to_component', None), 'id', None))
-                                    print(f"DEBUG: Save position {i+1}: Segment {seg_id}: {from_id} -> {to_id}")
+                                    logger.debug("DEBUG: Save position %s: Segment %s: %s -> %s", i + 1, seg_id, from_id, to_id)
                                     
                         except Exception as e:
                             import os
                             if env_flag('HVAC_DEBUG_EXPORT'):
-                                print(f"DEBUG: Failed to order segments for save: {e}, using current order")
+                                logger.debug("DEBUG: Failed to order segments for save: %s, using current order", e)
                         
                         # Create segments (persist new records based on ordered dialog segment stubs)
                         created_segments = []
@@ -3397,7 +3398,7 @@ class HVACPathDialog(HelpMixin, QDialog):
                         except Exception as seq_e:
                             import os
                             if env_flag('HVAC_DEBUG_EXPORT'):
-                                print(f"DEBUG: Failed to save element sequence for new path: {seq_e}")
+                                logger.debug("DEBUG: Failed to save element sequence for new path: %s", seq_e)
                         
                         # Commit handled by context manager
                 

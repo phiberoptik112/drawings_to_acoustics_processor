@@ -2,6 +2,7 @@
 Splash Screen - Initial application window for project selection/creation
 """
 
+import logging
 import os
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
                              QPushButton, QListWidget, QListWidgetItem, 
@@ -23,6 +24,8 @@ except ImportError:
     def get_version_info():
         return {'version': '1.0.0', 'build_number': 'dev'}
 
+logger = logging.getLogger(__name__)
+
 
 class SplashScreen(QWidget):
     """Splash screen for project selection and creation"""
@@ -40,7 +43,7 @@ class SplashScreen(QWidget):
         self.db_path = os.path.expanduser("~/Documents/AcousticAnalysis/acoustic_analysis.db")
         try:
             self.db_path = initialize_database()
-            print(f"DEBUG: Splash screen initialized database at: {self.db_path}")
+            logger.debug("DEBUG: Splash screen initialized database at: %s", self.db_path)
             
             # Verify we're using the correct path (not debug_data)
             if "debug_data" in self.db_path:
@@ -48,7 +51,7 @@ class SplashScreen(QWidget):
                 # Force reinitialize with correct path
                 correct_path = os.path.expanduser("~/Documents/AcousticAnalysis/acoustic_analysis.db")
                 self.db_path = initialize_database(correct_path)
-                print(f"DEBUG: Reinitialized with correct path: {self.db_path}")
+                logger.debug("DEBUG: Reinitialized with correct path: %s", self.db_path)
             
             # Populate silencer database if it's empty
             try:
@@ -183,7 +186,7 @@ class SplashScreen(QWidget):
     def load_recent_projects(self):
         """Load recent projects from database"""
         try:
-            print(f"DEBUG: Loading recent projects from database: {self.db_path}")
+            logger.debug("DEBUG: Loading recent projects from database: %s", self.db_path)
             session = get_session()
             # Order by modified_date, handling NULL values by putting them last
             # Use coalesce to fall back to created_date if modified_date is NULL
@@ -192,7 +195,7 @@ class SplashScreen(QWidget):
                 desc(func.coalesce(Project.modified_date, Project.created_date))
             ).limit(10).all()
             
-            print(f"DEBUG: Found {len(projects)} projects in database")
+            logger.debug("DEBUG: Found %s projects in database", len(projects))
             
             self.recent_projects_list.clear()
             for project in projects:
@@ -207,10 +210,10 @@ class SplashScreen(QWidget):
                 item = QListWidgetItem(item_text)
                 item.setData(Qt.UserRole, project.id)
                 self.recent_projects_list.addItem(item)
-                print(f"DEBUG: Added project to list: {project.name} (ID: {project.id})")
+                logger.debug("DEBUG: Added project to list: %s (ID: %s)", project.name, project.id)
             
             if len(projects) == 0:
-                print("DEBUG: No projects found in database. Database may be empty or using wrong path.")
+                logger.debug("DEBUG: No projects found in database. Database may be empty or using wrong path.")
             
             session.close()
             

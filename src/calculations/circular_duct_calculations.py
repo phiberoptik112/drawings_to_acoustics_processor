@@ -12,6 +12,7 @@ Author: HVAC Acoustics Calculator
 Date: 2024
 """
 
+import logging
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -19,6 +20,8 @@ import seaborn as sns
 from typing import Tuple, Dict, List, Optional, Union, Any
 import warnings
 from .acoustic_utilities import AcousticConstants
+
+logger = logging.getLogger(__name__)
 
 # Set up plotting style
 plt.style.use('seaborn-v0_8')
@@ -122,15 +125,15 @@ class CircularDuctCalculator:
         # Find closest frequency band
         freq_bands = [63, 125, 250, 500, 1000, 2000, 4000]
         closest_freq = min(freq_bands, key=lambda x: abs(x - frequency))
-        print("INSIDE THE CIRCULAR DUCT CALCULATION")
+        logger.debug("INSIDE THE CIRCULAR DUCT CALCULATION")
         # Get attenuation per foot from Table 5.5
         attenuation_per_ft = self.unlined_attenuation_data[diameter_range][str(closest_freq)]
-        print("RETURNING FROM THE CIRCULAR DUCT CALCULATION")
-        print(f"ATTENUATION PER FOOT: {attenuation_per_ft}")
+        logger.debug("RETURNING FROM THE CIRCULAR DUCT CALCULATION")
+        logger.debug("ATTENUATION PER FOOT: %s", attenuation_per_ft)
         # Calculate total attenuation   
         total_attenuation = attenuation_per_ft * length
-        print("RETURNING FROM THE CIRCULAR DUCT CALCULATION")
-        print(f"TOTAL ATTENUATION: {total_attenuation}")
+        logger.debug("RETURNING FROM THE CIRCULAR DUCT CALCULATION")
+        logger.debug("TOTAL ATTENUATION: %s", total_attenuation)
         return total_attenuation
         
     def calculate_lined_insertion_loss(self, diameter: float, lining_thickness: float, 
