@@ -23,8 +23,11 @@ example `C:\dev`):
 ```bat
 git clone https://github.com/phiberoptik112/drawings_to_acoustics_processor.git
 cd drawings_to_acoustics_processor
-git checkout <branch-to-test>
+git checkout release
 ```
+
+`release` is the user-facing branch. Check out a different branch only when you
+are asked to test unreleased work.
 
 ## 3. Copy the materials database
 

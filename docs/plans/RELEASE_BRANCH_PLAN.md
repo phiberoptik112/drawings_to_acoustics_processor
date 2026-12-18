@@ -39,11 +39,7 @@ for each decision.
 
 ## 2. Work still outside main
 
-- **`.claude/worktrees/space-nc-gaps` (`fix/space-nc-gaps`)** has uncommitted
-  changes in 7 files, plus a new `tests/test_space_noise_total.py` (space noise
-  totals, receiver correction). This looks like work in progress, possibly from
-  another session. Finish it and send it as its own PR into `main` before
-  cutting `release`, or cherry-pick it into `release` afterwards.
+- ~~**`fix/space-nc-gaps`**~~: merged as PR #31 (one space NC total).
 - **Cursor worktrees** at `~/.cursor/worktrees/drawings_to_acoustics_processor/`:
   `iux` and `jph` have uncommitted edits to `drawing_interface.py` and
   `drawing_overlay.py` from January (detached HEADs). `cft` has an untracked
@@ -75,27 +71,21 @@ git push -u origin release --follow-tags
   `main` afterwards.
 - Tag each user-facing drop (`v1.0.1`, …). `build/build.py` already stamps
   versions from git.
-- Users on a git clone (see `docs/guides/WINDOWS_SETUP.md`) should check out
-  `release`, not `main`. Update that guide and `run_windows.bat` if they assume
-  `main`.
+- Users on a git clone check out `release`; `docs/guides/WINDOWS_SETUP.md`
+  now says so. `run_windows.bat` does not depend on the branch.
 
 ## 4. Release readiness checklist (before the demo)
 
-- [ ] **Tests:** on the integration branch, 419 pass, with 3 failures and 3
-      collection errors left, all also present on main or older:
-  - `test_api.py::TestRT60CalculationService::test_calculate_rt60_success` and
-    `test_hvac_edge_cases.py::…::test_space_with_no_hvac_paths` fail on main too.
-  - `tests/regression/test_non_modal_component_library.py`,
-    `tests/regression/test_non_modal_space_dialog.py` (they import `init_db`,
-    which no longer exists) and `tests/test_erl_integration_simple.py` don't
-    import. These are old scripts that pytest now collects because the reorg
-    moved them under `tests/`. Fix them or move them to `tests/manual/`.
-  - Several old scripts set `HVAC_DEBUG_EXPORT=1` at import and never unset it,
-    which leaks into later tests. Add a `tests/conftest.py` autouse fixture
-    that clears `HVAC_*` env vars.
-- [ ] **Console noise:** the calculation and overlay code prints many `DEBUG`
-      lines, and `init.sh` turns on `HVAC_ENHANCED_TRACING=1` by default. For
-      the demo, launch with tracing off or default it to off on `release`.
+- [x] **Tests:** `python -m pytest` from the repo root: 451 passed, 2 skipped.
+      `pytest.ini` skips `tests/manual/`; `tests/conftest.py` clears `HVAC_*`
+      env vars per test; the stale non-modal and simple ERL scripts moved to
+      `tests/manual/`; the calculation API now imports on its own (it needed
+      `src/` on `sys.path`).
+- [ ] **Console noise:** about 1,000 unconditional `DEBUG` prints (roughly 110
+      lines per path calculation), and `init.sh` turns on
+      `HVAC_ENHANCED_TRACING=1` by default. For the demo, launch with
+      `HVAC_ENHANCED_TRACING=0 ./init.sh` and keep the terminal off-screen.
+      Moving the prints to logging is a separate cleanup.
 - [ ] **Local environment:** `.venv/bin/python` points at
       `/Users/jakepfitsch_home/.pyenv/versions/3.11.0`, which doesn't exist, so
       `source .venv/bin/activate && python src/main.py` fails. Recreate it with
@@ -103,14 +93,14 @@ git push -u origin release --follow-tags
 - [ ] **Materials database:** confirm `materials/acoustic_materials.db` is
       present on the demo machine. Fresh worktrees fall back to 17 built-in
       materials.
-- [ ] **Repo root tidy-up:** main added `CALCULATION_AUDIT.md`,
+- [x] **Repo root tidy-up:** main added `CALCULATION_AUDIT.md`,
       `MECHANICAL_SCHEDULE_IMPORT_*.md` and `RECEIVER_ROOM_CORRECTION_BUG.md` at
       the root after the reorg. Move them into `docs/`. Tests and
       `receiver_correction.py` reference them by name, so update those too.
 - [ ] **Manual click-through** on the demo project: draw a path across two
       pages, flip pages and check that nothing copies; place a noise source
       marker; place a silencer; run the path analysis; export to Excel.
-- [ ] **README / release notes:** add the "What's new" list below.
+- [x] **README / release notes:** README has a "What's new (December 2026)" section.
 
 ## 5. What's new (draft release notes, Dec 10–17)
 
