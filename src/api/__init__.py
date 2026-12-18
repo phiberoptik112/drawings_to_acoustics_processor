@@ -26,6 +26,16 @@ Main Entry Point:
     result = api.simulation.simulate_rt60_material_change(request)
 """
 
+import os as _os
+import sys as _sys
+
+# The calculation modules import their siblings the way the app does, with
+# src/ on sys.path (`from utils...`, `from models...`). Add it here so the API
+# also works when imported as `src.api` from the repo root.
+_SRC_DIR = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _SRC_DIR not in _sys.path:
+    _sys.path.append(_SRC_DIR)
+
 from src.api.facade import AcousticAnalysisAPI
 from src.api.endpoints.rt60_api import RT60CalculationService
 from src.api.endpoints.hvac_api import HVACNoiseService

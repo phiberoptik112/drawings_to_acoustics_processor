@@ -1,5 +1,5 @@
 """
-Tests for the receiver room correction fix (RECEIVER_ROOM_CORRECTION_BUG.md).
+Tests for the receiver room correction fix (docs/fixes/RECEIVER_ROOM_CORRECTION_BUG.md).
 
 NC criteria apply to sound pressure (Lp) in the occupied room. These tests check
 that terminal sound power (Lw) is converted to room Lp by one shared function,

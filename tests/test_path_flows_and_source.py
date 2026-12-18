@@ -1,5 +1,5 @@
 """
-Tests for CALCULATION_AUDIT.md Part 2, P2 (segment flows) and P3 (library source unit).
+Tests for docs/reviews/CALCULATION_AUDIT.md Part 2, P2 (segment flows) and P3 (library source unit).
 
 P2: a segment's saved flow rate is used as entered. Only a segment with no saved flow inherits
     the flow upstream of it. Velocity follows the final flow; flow rising along the path is reported.

@@ -16,14 +16,14 @@ Successfully implemented a comprehensive mechanical schedule import system to re
 
 ### Phase 1: Core Wizard Framework ✅
 
-#### 1. **MechanicalScheduleImportWizard** ([src/ui/dialogs/mechanical_schedule_import_wizard.py](src/ui/dialogs/mechanical_schedule_import_wizard.py))
+#### 1. **MechanicalScheduleImportWizard** ([src/ui/dialogs/mechanical_schedule_import_wizard.py](../../src/ui/dialogs/mechanical_schedule_import_wizard.py))
 - 6-step guided workflow (Load → Detect → Select → Extract → Preview → Confirm)
 - Multi-page PDF support with page selector
 - Image format support (PNG, JPG, TIFF, PDF)
 - State management across wizard steps
 - Navigation validation (can't proceed without required data)
 
-#### 2. **RegionSelectorWidget** ([src/ui/widgets/region_selector_widget.py](src/ui/widgets/region_selector_widget.py))
+#### 2. **RegionSelectorWidget** ([src/ui/widgets/region_selector_widget.py](../../src/ui/widgets/region_selector_widget.py))
 - Interactive canvas with zoom/pan controls (mouse wheel + middle-click drag)
 - Rectangle drawing for manual table selection
 - Click-to-select detected regions
@@ -31,7 +31,7 @@ Successfully implemented a comprehensive mechanical schedule import system to re
 - Multi-region selection support
 - Real-time visual feedback
 
-#### 3. **TablePreviewWidget** ([src/ui/widgets/table_preview_widget.py](src/ui/widgets/table_preview_widget.py))
+#### 3. **TablePreviewWidget** ([src/ui/widgets/table_preview_widget.py](../../src/ui/widgets/table_preview_widget.py))
 - Side-by-side layout: source image | editable table
 - Confidence color coding (red < 50%, yellow < 80%, green >= 80%)
 - Row include/exclude checkboxes
@@ -40,7 +40,7 @@ Successfully implemented a comprehensive mechanical schedule import system to re
 - CSV export functionality
 - Auto-fix suggestions for common errors
 
-#### 4. **Component Library Integration** ([src/ui/dialogs/component_library_dialog.py](src/ui/dialogs/component_library_dialog.py))
+#### 4. **Component Library Integration** ([src/ui/dialogs/component_library_dialog.py](../../src/ui/dialogs/component_library_dialog.py))
 - Replaced 6 confusing buttons with single "Import Schedule Wizard..." button
 - Legacy import methods kept for backward compatibility
 - Cleaner, more intuitive UI
@@ -49,7 +49,7 @@ Successfully implemented a comprehensive mechanical schedule import system to re
 
 ### Phase 2: Enhanced OCR ✅
 
-#### 5. **EnhancedOCR** ([src/calculations/enhanced_ocr.py](src/calculations/enhanced_ocr.py))
+#### 5. **EnhancedOCR** ([src/calculations/enhanced_ocr.py](../../src/calculations/enhanced_ocr.py))
 - **Multi-engine support**: PaddleOCR, EasyOCR, Tesseract
 - **Automatic fallback chain**: Try PaddleOCR → EasyOCR → Tesseract
 - **Confidence scoring**: Every OCR result includes 0-1 confidence score
@@ -62,7 +62,7 @@ Successfully implemented a comprehensive mechanical schedule import system to re
 
 ### Phase 3: AI-Powered Table Detection ✅
 
-#### 6. **TableDetector** ([src/calculations/table_detection.py](src/calculations/table_detection.py))
+#### 6. **TableDetector** ([src/calculations/table_detection.py](../../src/calculations/table_detection.py))
 - **Table Transformer model** from Microsoft/Hugging Face
 - Detects table boundaries with 75-95% confidence
 - Handles rotated, skewed, and borderless tables
@@ -74,7 +74,7 @@ Successfully implemented a comprehensive mechanical schedule import system to re
 
 ### Phase 4: Validation & Intelligence ✅
 
-#### 7. **ScheduleValidator** ([src/calculations/schedule_validator.py](src/calculations/schedule_validator.py))
+#### 7. **ScheduleValidator** ([src/calculations/schedule_validator.py](../../src/calculations/schedule_validator.py))
 - **Data quality checks**:
   - Missing unit names (ERROR)
   - Invalid unit types (WARNING)
@@ -91,7 +91,7 @@ Successfully implemented a comprehensive mechanical schedule import system to re
   - Detects sequential 8-band patterns
   - 85%+ accuracy on typical schedules
 
-#### 8. **ColumnMapperDialog** ([src/ui/widgets/column_mapper_dialog.py](src/ui/widgets/column_mapper_dialog.py))
+#### 8. **ColumnMapperDialog** ([src/ui/widgets/column_mapper_dialog.py](../../src/ui/widgets/column_mapper_dialog.py))
 - Interactive column-to-field mapping
 - Sample data preview (first 3 rows)
 - Auto-detection with manual override
@@ -102,7 +102,7 @@ Successfully implemented a comprehensive mechanical schedule import system to re
 
 ### Phase 5: Settings & Configuration ✅
 
-#### 9. **OCR Settings System** ([src/utils/ocr_settings.py](src/utils/ocr_settings.py), [src/ui/dialogs/ocr_settings_dialog.py](src/ui/dialogs/ocr_settings_dialog.py))
+#### 9. **OCR Settings System** ([src/utils/ocr_settings.py](../../src/utils/ocr_settings.py), [src/ui/dialogs/ocr_settings_dialog.py](../../src/ui/dialogs/ocr_settings_dialog.py))
 - **OCR Engine Selection**:
   - Auto (recommended)
   - PaddleOCR (best accuracy)

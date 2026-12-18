@@ -2,6 +2,25 @@
 
 Desktop application for LEED acoustic certification analysis built with PySide6.
 
+## What's new (December 2026)
+
+**Calculations**
+- **NC is rated in the room.** Path and space NC now use the room sound pressure level from the ASHRAE receiver-room correction, not the sound power at the terminal. Earlier results read 5 to 20 NC points high.
+- **One space total.** A space's NC combines duct paths, in-space sources and radiated equipment. The receiver dialog and the dashboard show the same number, and any source left out is listed with the reason.
+- **Radiated noise.** New for spaces: ceiling STC, rooftop transmission loss, and an adjacency engine for radiated paths. Assumed inputs are listed.
+- **Junction noise fixes.** Removed a +50 dB offset and added branch power division.
+- **Segment flows.** Entered flow rates are kept, and you get a warning when flow rises along a path.
+- **Consistent results.** The path calculation uses the same builder however the app is launched.
+- **Audit.** Every calculation module was checked against its published reference; see `docs/reviews/CALCULATION_AUDIT.md`.
+
+**Drawing**
+- **Path drawing feedback.** A ghost of the component follows the cursor. Ducts show snap targets and flag loose ends. A badge on the drawing names the active tool, and a red or yellow outline warns before you place a duplicate component.
+- **Multi-page drawings.** HVAC paths no longer copy themselves onto every page you flip through, and saving a page no longer rewrites path data.
+
+**Running the app**
+- **Windows.** Run from a git clone with `run_windows.bat` (see `docs/guides/WINDOWS_SETUP.md`).
+- **Tests.** Run the whole suite with `python -m pytest` from the repo root.
+
 ## Features (Enhanced MVP) ✅
 
 ✅ **Project Management**

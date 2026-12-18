@@ -29,6 +29,7 @@ If it's a bug still being worked on, it goes in `investigations/`. Once the work
 - `rt_prd.md`: Original PRD for the RT60 / reverberation-time analysis.
 
 ## guides/
+- `MECHANICAL_SCHEDULE_IMPORT_QUICKSTART.md`: Importing mechanical equipment schedules from drawings (OCR wizard).
 - `WINDOWS_SETUP.md`: Running the app from source on Windows (`run_windows.bat`), and updating with `git pull`.
 - `ACOUSTIC_MATERIALS_QUICKSTART.md`: Using the Acoustic Materials tab in the Component Library.
 - `MATERIAL_SCHEDULES_QUICKSTART.md`: Creating and comparing material schedules.
@@ -46,6 +47,8 @@ If it's a bug still being worked on, it goes in `investigations/`. Once the work
 - `PATH_RESTRUCTURING_GUIDE.md`: Restructuring HVAC paths so elbows are components.
 
 ## features/
+- `MECHANICAL_SCHEDULE_IMPORT_IMPLEMENTATION_SUMMARY.md`: How the mechanical schedule import (OCR, table detection, column mapping) was built.
+- `MECHANICAL_SCHEDULE_IMPORT_TESTING.md`: Test cases for the mechanical schedule import.
 **HVAC paths and calculations**
 - `HVAC_PATHING_IMPLEMENTATION.md`: The HVAC pathing system (components, segments, paths).
 - `HVAC_PATH_DRAWING_SETS_IMPLEMENTATION.md`: HVAC paths tied to drawing sets, and path comparison.
@@ -99,6 +102,7 @@ If it's a bug still being worked on, it goes in `investigations/`. Once the work
 - `ELBOW_LINING_DEBUG_GUIDE.md`: How to read the elbow lining debug output.
 
 ## fixes/
+- `RECEIVER_ROOM_CORRECTION_BUG.md`: Headline NC was rated on terminal sound power, not room sound pressure (fixed Dec 2026, PR #27).
 - `PAGE_NAVIGATION_FIX_SUMMARY.md`: Element visibility when moving between pages.
 - `DRAWING_OVERLAY_FIXES_SUMMARY.md`: Drawing overlay fixes.
 - `DEBUG_PERSISTENCE_SUMMARY.md`: Segment geometry not kept when HVAC paths were saved.
@@ -125,6 +129,7 @@ All the docs for the October 2025 ERL bug fix. Start with `ERL_FIX_DOCUMENTATION
 - `ERL_FIX_GIT_COMMIT_MESSAGE.txt`: Draft commit message for the fix.
 
 ## reviews/
+- `CALCULATION_AUDIT.md`: Dec 2026 audit of every calculation module against its published reference (ASHRAE, Reynolds & Bledsoe, AHRI, ANSI).
 - `CODE_REVIEW.md`: Review of the whole codebase (architecture, issues, recommendations).
 - `REVIEW_ERL_INTEGRATION.md`: Code review of the ERL integration.
 
