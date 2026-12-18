@@ -8,6 +8,10 @@ from PySide6.QtGui import QPen, QBrush, QColor, QPainter
 from PySide6.QtWidgets import QWidget
 import math
 
+from drawing.component_glyphs import (
+    draw_component_glyph, draw_snap_ring, draw_loose_end, component_label,
+)
+
 
 class ToolType(Enum):
     """Available drawing tools"""
@@ -30,7 +34,29 @@ class DrawingTool(QObject):
         self.active = False
         self.start_point = None
         self.current_point = None
-        
+        # Last cursor position while no mouse button is held (None = cursor off canvas)
+        self.hover_point = None
+        # Optional ScaleManager so previews can show real-world lengths
+        self.scale_manager = None
+
+    def hover(self, point):
+        """Track the cursor while no button is held (for ghost/snap previews)."""
+        self.hover_point = point
+
+    def draw_hover(self, painter):
+        """Draw feedback for the hovered cursor position (tool idle)."""
+        pass
+
+    def format_length(self, length_pixels):
+        """Format a pixel length in real units when a scale is known."""
+        sm = self.scale_manager
+        if sm is not None:
+            try:
+                return sm.format_distance(sm.pixels_to_real(length_pixels))
+            except Exception:
+                pass
+        return f"{length_pixels:.0f}px"
+
     def start(self, point):
         """Start tool operation at given point"""
         self.active = True
@@ -193,13 +219,15 @@ class ComponentTool(DrawingTool):
     def update(self, point):
         """Update tool state on mouse move - includes duplicate checking"""
         super().update(point)
-        
-        # Check for duplicates at current hover position
-        if self.current_point and self.duplicate_check_callback:
+        self._check_duplicates(self.current_point)
+
+    def _check_duplicates(self, point):
+        """Set the near-visible/near-hidden flags for a cursor position."""
+        if point and self.duplicate_check_callback:
             try:
                 result = self.duplicate_check_callback(
-                    self.current_point.x(),
-                    self.current_point.y(),
+                    point.x(),
+                    point.y(),
                     self.component_type,
                     self.current_page
                 )
@@ -236,86 +264,42 @@ class ComponentTool(DrawingTool):
             }
             self.finished.emit(result)
             
+    def _draw_ghost(self, painter, point, alpha):
+        outline = None
+        if self.is_near_visible_path_component:
+            outline = QColor(255, 0, 0)      # blocked
+        elif self.is_near_hidden_path_component:
+            outline = QColor(255, 200, 0)    # allowed, but warn
+        draw_component_glyph(
+            painter, point.x(), point.y(), self.component_type,
+            radius=10, alpha=alpha, label=component_label(self.component_type),
+            outline=outline, outline_width=3 if outline is not None else 2,
+        )
+        if self.is_near_visible_path_component:
+            painter.save()
+            painter.setPen(QPen(QColor(255, 0, 0)))
+            painter.drawText(int(point.x()) + 12, int(point.y()) - 8, "\u26a0")
+            painter.restore()
+
     def draw_preview(self, painter):
-        """Draw component preview with duplicate detection visual feedback.
-        
-        Colors:
-        - RED: Near visible path component (will be blocked)
-        - YELLOW: Near hidden path component (allowed but warning)
-        - NORMAL (orange): Clear to place
+        """Draw component preview while the mouse button is down.
+
+        The ghost's outline shows the duplicate check: red (with a warning
+        mark) near a visible path component, where placement is blocked;
+        yellow near a hidden path component, where it is allowed.
         """
         if self.current_point:
-            # Choose color based on duplicate status
-            if self.is_near_visible_path_component:
-                # RED: Will be blocked - near visible path component
-                pen = QPen(QColor(255, 0, 0), 3, Qt.SolidLine)
-                brush = QBrush(QColor(255, 0, 0, 120))
-            elif self.is_near_hidden_path_component:
-                # YELLOW: Allowed but near hidden path component
-                pen = QPen(QColor(255, 200, 0), 2, Qt.DashLine)
-                brush = QBrush(QColor(255, 200, 0, 100))
-            else:
-                # NORMAL: Clear to place
-                pen = self.pen
-                brush = self.brush
-            
-            painter.setPen(pen)
-            painter.setBrush(brush)
-            
-            # Draw component as circle or square based on type
-            x, y = self.current_point.x(), self.current_point.y()
-            size = self.component_size
-            
-            if self.component_type in ['ahu', 'coil']:
-                # Draw as rectangle for equipment
-                rect = QRect(x - size//2, y - size//2, size, size)
-                painter.drawRect(rect)
-            elif self.component_type == 'elbow':
-                # Draw as L-shaped elbow for direction changes
-                if not self.is_near_visible_path_component and not self.is_near_hidden_path_component:
-                    painter.setPen(QPen(QColor(100, 100, 100), 3, Qt.SolidLine))
-                    painter.setBrush(QBrush(QColor(100, 100, 100, 50)))
-                
-                # Draw L-shape
-                half_size = size // 2
-                painter.drawLine(x - half_size, y, x + half_size, y)  # Horizontal line
-                painter.drawLine(x, y - half_size, x, y + half_size)  # Vertical line
-                
-                # Draw connection points
-                painter.setBrush(QBrush(QColor(255, 255, 0, 150)))
-                painter.drawEllipse(x - half_size - 3, y - 3, 6, 6)  # Left connection
-                painter.drawEllipse(x - 3, y - half_size - 3, 6, 6)  # Top connection
-                painter.drawEllipse(x + half_size - 3, y - 3, 6, 6)  # Right connection
-                painter.drawEllipse(x - 3, y + half_size - 3, 6, 6)  # Bottom connection
-            elif self.component_type == 'branch':
-                # Draw as T-shaped branch for flow distribution
-                if not self.is_near_visible_path_component and not self.is_near_hidden_path_component:
-                    painter.setPen(QPen(QColor(150, 75, 0), 3, Qt.SolidLine))
-                    painter.setBrush(QBrush(QColor(150, 75, 0, 50)))
-                
-                # Draw T-shape
-                half_size = size // 2
-                painter.drawLine(x - half_size, y, x + half_size, y)  # Horizontal line (main duct)
-                painter.drawLine(x, y - half_size, x, y + half_size)  # Vertical line (branch)
-                
-                # Draw connection points
-                painter.setBrush(QBrush(QColor(255, 255, 0, 150)))
-                painter.drawEllipse(x - half_size - 3, y - 3, 6, 6)  # Left connection (main)
-                painter.drawEllipse(x + half_size - 3, y - 3, 6, 6)  # Right connection (main)
-                painter.drawEllipse(x - 3, y - half_size - 3, 6, 6)  # Top connection (branch)
-                painter.drawEllipse(x - 3, y + half_size - 3, 6, 6)  # Bottom connection (branch)
-            else:
-                # Draw as circle for terminals
-                painter.drawEllipse(x - size//2, y - size//2, size, size)
-            
-            # Add warning icon for blocked duplicates
-            if self.is_near_visible_path_component:
-                painter.setPen(QPen(Qt.white, 2))
-                painter.drawText(x - 8, y + 6, "⚠")
-                
-            # Add label
-            painter.setPen(QPen(Qt.black))
-            painter.drawText(x - 15, y + size//2 + 15, self.component_type.upper())
+            self._draw_ghost(painter, self.current_point, 200)
+
+    def hover(self, point):
+        """Track the cursor and re-run the duplicate check for the ghost."""
+        super().hover(point)
+        self._check_duplicates(point)
+
+    def draw_hover(self, painter):
+        """Ghost of the component that a click will place"""
+        if self.hover_point is not None:
+            self._draw_ghost(painter, self.hover_point, 130)
 
 
 class SegmentTool(DrawingTool):
@@ -333,6 +317,9 @@ class SegmentTool(DrawingTool):
         self.to_segment = None
         self.available_components = []  # List of components to connect to
         self.available_segments = []  # List of existing segments to connect to
+        self.snap_radius = 20  # px; same radius used for start, finish and previews
+        self.hover_target = None  # snap target under the idle cursor
+        self.drag_target = None   # snap target under the cursor while dragging
         
     def set_available_components(self, components):
         """Set the list of available components to connect to"""
@@ -346,31 +333,35 @@ class SegmentTool(DrawingTool):
         """Set the starting component for the segment"""
         self.from_component = component
         
-    def find_nearby_component(self, point, max_distance=20):
-        """Find a component near the given point"""
+    def find_nearby_component(self, point, max_distance=None, verbose=True):
+        """Find the nearest component within max_distance of the given point"""
+        if max_distance is None:
+            max_distance = self.snap_radius
         if not self.available_components:
-            print(f"DEBUG: No available components to connect to")
+            if verbose:
+                print("DEBUG: No available components to connect to")
             return None
-            
-        print(f"DEBUG: Looking for component near point ({point.x()}, {point.y()})")
-        print(f"DEBUG: Available components: {len(self.available_components)}")
-        
-        for i, component in enumerate(self.available_components):
+
+        best = None
+        best_distance = max_distance
+        for component in self.available_components:
             comp_x = component.get('x', 0)
             comp_y = component.get('y', 0)
-            
             distance = math.sqrt((point.x() - comp_x)**2 + (point.y() - comp_y)**2)
-            print(f"DEBUG: Component {i}: ({comp_x}, {comp_y}) - distance: {distance:.1f}")
-            
-            if distance <= max_distance:
-                print(f"DEBUG: Found component at distance {distance:.1f}")
-                return component
-                
-        print(f"DEBUG: No component found within {max_distance} pixels")
-        return None
+            if distance <= best_distance:
+                best = component
+                best_distance = distance
+
+        if verbose:
+            if best is not None:
+                print(f"DEBUG: Found component {best.get('component_type', '?')} at distance {best_distance:.1f}")
+            else:
+                print(f"DEBUG: No component found within {max_distance} pixels of ({point.x()}, {point.y()})")
+        return best
         
-    def find_nearby_segment(self, point, max_distance=20):
-        """Find a segment near the given point and infer any component at the endpoint.
+    def find_nearby_segment(self, point, max_distance=None, verbose=True):
+        """Find the nearest segment endpoint near the given point and infer any
+        component at that endpoint.
 
         Returns a dictionary with:
         - 'segment': the segment dict
@@ -379,63 +370,100 @@ class SegmentTool(DrawingTool):
         - 'component': component dict at that endpoint if known
         - 'snap_x'/'snap_y': coordinates to snap the cursor to the endpoint
         """
+        if max_distance is None:
+            max_distance = self.snap_radius
         if not self.available_segments:
-            print("DEBUG: No available segments to connect to")
+            if verbose:
+                print("DEBUG: No available segments to connect to")
             return None
 
-        print(f"DEBUG: Looking for segment near point ({point.x()}, {point.y()})")
-        print(f"DEBUG: Available segments: {len(self.available_segments)}")
+        best = None
+        for segment in self.available_segments:
+            for endpoint, key_x, key_y, comp_key in (
+                ('start', 'start_x', 'start_y', 'from_component'),
+                ('end', 'end_x', 'end_y', 'to_component'),
+            ):
+                ex = segment.get(key_x, 0)
+                ey = segment.get(key_y, 0)
+                distance = math.sqrt((point.x() - ex) ** 2 + (point.y() - ey) ** 2)
+                if distance <= max_distance and (best is None or distance < best['distance']):
+                    best = {
+                        'segment': segment,
+                        'endpoint': endpoint,
+                        'distance': distance,
+                        'component': segment.get(comp_key),
+                        'snap_x': ex,
+                        'snap_y': ey,
+                    }
 
-        for i, segment in enumerate(self.available_segments):
-            # Check distance to segment endpoints
-            start_x = segment.get('start_x', 0)
-            start_y = segment.get('start_y', 0)
-            end_x = segment.get('end_x', 0)
-            end_y = segment.get('end_y', 0)
-
-            # Distance to start point
-            start_distance = math.sqrt((point.x() - start_x) ** 2 + (point.y() - start_y) ** 2)
-            # Distance to end point
-            end_distance = math.sqrt((point.x() - end_x) ** 2 + (point.y() - end_y) ** 2)
-
-            print(f"DEBUG: Segment {i}: start=({start_x}, {start_y}) end=({end_x}, {end_y})")
-            print(f"DEBUG:   Start distance: {start_distance:.1f}, End distance: {end_distance:.1f}")
-
-            if start_distance <= max_distance:
-                component_at_endpoint = segment.get('from_component')
+        if verbose:
+            if best is not None:
                 print(
-                    "DEBUG: Found segment at start point, distance "
-                    f"{start_distance:.1f}; has_component={component_at_endpoint is not None}"
+                    f"DEBUG: Found segment {best['endpoint']} point at distance {best['distance']:.1f}; "
+                    f"has_component={best['component'] is not None}"
                 )
-                return {
-                    'segment': segment,
-                    'endpoint': 'start',
-                    'distance': start_distance,
-                    'component': component_at_endpoint,
-                    'snap_x': start_x,
-                    'snap_y': start_y,
-                }
-            if end_distance <= max_distance:
-                component_at_endpoint = segment.get('to_component')
-                print(
-                    "DEBUG: Found segment at end point, distance "
-                    f"{end_distance:.1f}; has_component={component_at_endpoint is not None}"
-                )
-                return {
-                    'segment': segment,
-                    'endpoint': 'end',
-                    'distance': end_distance,
-                    'component': component_at_endpoint,
-                    'snap_x': end_x,
-                    'snap_y': end_y,
-                }
+            else:
+                print(f"DEBUG: No segment endpoint found within {max_distance} pixels")
+        return best
 
-        print(f"DEBUG: No segment found within {max_distance} pixels")
+    def resolve_snap_target(self, point):
+        """What a click/release at `point` would connect to, without side effects.
+
+        Returns None, or a dict with 'x', 'y', 'kind' ('component' | 'endpoint'),
+        'component' (dict or None) and 'label' (short text for the UI).
+        """
+        if point is None:
+            return None
+        comp = self.find_nearby_component(point, verbose=False)
+        if comp is not None:
+            return {
+                'x': int(comp.get('x', 0)), 'y': int(comp.get('y', 0)),
+                'kind': 'component', 'component': comp,
+                'label': component_label(comp),
+            }
+        seg_hit = self.find_nearby_segment(point, verbose=False)
+        if seg_hit is not None:
+            comp = seg_hit.get('component')
+            if comp is None:
+                comp = self.find_nearby_component(
+                    QPoint(int(seg_hit['snap_x']), int(seg_hit['snap_y'])), verbose=False)
+            if comp is not None:
+                return {
+                    'x': int(comp.get('x', 0)), 'y': int(comp.get('y', 0)),
+                    'kind': 'component', 'component': comp,
+                    'label': component_label(comp),
+                }
+            return {
+                'x': int(seg_hit['snap_x']), 'y': int(seg_hit['snap_y']),
+                'kind': 'endpoint', 'component': None, 'label': 'duct end',
+            }
         return None
-        
+
+    def hover(self, point):
+        super().hover(point)
+        self.hover_target = self.resolve_snap_target(point) if point is not None else None
+
+    def update(self, point):
+        if self.active:
+            self.current_point = point
+            self.drag_target = self.resolve_snap_target(point)
+            self.updated.emit()
+
+    def cancel(self):
+        super().cancel()
+        self.drag_target = None
+        self.from_component = None
+        self.to_component = None
+        self.from_segment = None
+        self.to_segment = None
+
     def start(self, point):
         """Start segment drawing - try to connect to nearby component or segment"""
         super().start(point)
+        self.from_segment = None
+        self.to_segment = None
+        self.to_component = None
+        self.drag_target = None
 
         # Try to find a component at the start point
         self.from_component = self.find_nearby_component(point)
@@ -645,43 +673,88 @@ class SegmentTool(DrawingTool):
             print(f"DEBUG: get_result - segment too short ({length_pixels} pixels)")
         return None
         
+    def _draw_tag(self, painter, x, y, text, color):
+        """Small pill label next to the cursor."""
+        painter.save()
+        try:
+            from PySide6.QtGui import QFont
+            font = QFont("Arial", 8)
+            font.setBold(True)
+            painter.setFont(font)
+            m = painter.fontMetrics()
+            w = m.horizontalAdvance(text) + 10
+            h = m.height() + 4
+            rect = QRect(int(x) + 14, int(y) - h - 6, w, h)
+            # Keep the tag on the visible drawing: flip left/down at the edges
+            device = painter.device()
+            if device is not None:
+                if rect.right() > device.width() - 2:
+                    rect.moveRight(int(x) - 14)
+                if rect.top() < 2:
+                    rect.moveTop(int(y) + 14)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(color))
+            painter.drawRoundedRect(rect, 4, 4)
+            painter.setPen(QPen(QColor(255, 255, 255)))
+            painter.drawText(rect, Qt.AlignCenter, text)
+        finally:
+            painter.restore()
+
+    def draw_hover(self, painter):
+        """Before pressing: show what the duct would start from."""
+        if self.hover_point is None:
+            return
+        target = self.hover_target
+        if target is not None:
+            draw_snap_ring(painter, target['x'], target['y'])
+            self._draw_tag(painter, target['x'], target['y'],
+                           f"Start from {target['label']}", QColor(46, 160, 67))
+        else:
+            self._draw_tag(painter, self.hover_point.x(), self.hover_point.y(),
+                           "Press on a component to start a duct", QColor(90, 90, 90, 200))
+
     def draw_preview(self, painter):
-        """Draw segment preview"""
-        if self.active and self.start_point and self.current_point:
-            painter.setPen(self.pen)
-            painter.drawLine(self.start_point, self.current_point)
-            
-            # Draw detection radius around current point
-            painter.setPen(QPen(QColor(255, 255, 0, 100), 1, Qt.DashLine))
-            painter.setBrush(QBrush(QColor(255, 255, 0, 20)))
-            painter.drawEllipse(self.current_point.x() - 20, self.current_point.y() - 20, 40, 40)
-            
-            # Draw connection indicators
-            if self.from_component:
-                painter.setPen(QPen(QColor(0, 255, 0), 2, Qt.SolidLine))
-                painter.setBrush(QBrush(QColor(0, 255, 0, 100)))
-                comp_x = self.from_component.get('x', 0)
-                comp_y = self.from_component.get('y', 0)
-                painter.drawEllipse(comp_x - 8, comp_y - 8, 16, 16)
-            
-            if self.to_component:
-                painter.setPen(QPen(QColor(0, 255, 0), 2, Qt.SolidLine))
-                painter.setBrush(QBrush(QColor(0, 255, 0, 100)))
-                comp_x = self.to_component.get('x', 0)
-                comp_y = self.to_component.get('y', 0)
-                painter.drawEllipse(comp_x - 8, comp_y - 8, 16, 16)
-            
-            # Draw length label
-            mid_x = (self.start_point.x() + self.current_point.x()) // 2
-            mid_y = (self.start_point.y() + self.current_point.y()) // 2
-            
-            length_pixels = math.sqrt(
-                (self.current_point.x() - self.start_point.x())**2 + 
-                (self.current_point.y() - self.start_point.y())**2
-            )
-            
-            painter.setPen(QPen(Qt.black))
-            painter.drawText(mid_x + 5, mid_y - 5, f"{length_pixels:.0f}px")
+        """Draw segment preview while dragging"""
+        if not (self.active and self.start_point and self.current_point):
+            return
+
+        target = self.drag_target
+        end_pt = QPoint(target['x'], target['y']) if target is not None else self.current_point
+        connected = target is not None
+
+        # Duct line: solid green when it will connect, dashed red when it won't
+        if connected:
+            painter.setPen(QPen(QColor(46, 160, 67), 3, Qt.SolidLine))
+        else:
+            painter.setPen(QPen(QColor(229, 57, 53), 3, Qt.DashLine))
+        painter.drawLine(self.start_point, end_pt)
+
+        # Start end
+        if self.from_component:
+            draw_snap_ring(painter, self.from_component.get('x', 0), self.from_component.get('y', 0), radius=10)
+        else:
+            draw_loose_end(painter, self.start_point.x(), self.start_point.y())
+
+        # Finish end
+        if connected:
+            draw_snap_ring(painter, end_pt.x(), end_pt.y())
+        else:
+            draw_loose_end(painter, end_pt.x(), end_pt.y())
+            # Snap radius hint around the cursor
+            painter.setPen(QPen(QColor(229, 57, 53, 110), 1, Qt.DashLine))
+            painter.setBrush(Qt.NoBrush)
+            r = self.snap_radius
+            painter.drawEllipse(end_pt.x() - r, end_pt.y() - r, 2 * r, 2 * r)
+
+        # Length + connection status next to the cursor
+        length_pixels = math.hypot(end_pt.x() - self.start_point.x(), end_pt.y() - self.start_point.y())
+        length_text = self.format_length(length_pixels)
+        if connected:
+            self._draw_tag(painter, end_pt.x(), end_pt.y(),
+                           f"{length_text}  → {target['label']}", QColor(46, 160, 67))
+        else:
+            self._draw_tag(painter, end_pt.x(), end_pt.y(),
+                           f"{length_text}  ⚠ not connected", QColor(229, 57, 53))
 
 
 class MeasureTool(DrawingTool):
@@ -906,7 +979,7 @@ class DrawingToolManager(QObject):
             ToolType.POLYGON: PolygonTool()
         }
         
-        self.current_tool_type = ToolType.RECTANGLE
+        self.current_tool_type = ToolType.SELECT
         self.current_tool = self.tools[self.current_tool_type]
         
         # Connect tool signals
@@ -916,8 +989,9 @@ class DrawingToolManager(QObject):
     def set_tool(self, tool_type):
         """Set the active drawing tool"""
         if tool_type in self.tools:
-            # Cancel current tool
+            # Cancel current tool and drop its hover feedback
             self.current_tool.cancel()
+            self.current_tool.hover(None)
             
             # Switch tools
             self.current_tool_type = tool_type
@@ -944,6 +1018,15 @@ class DrawingToolManager(QObject):
         if ToolType.COMPONENT in self.tools:
             self.tools[ToolType.COMPONENT].set_zoom_factor(zoom_factor)
             
+    def set_scale_manager(self, scale_manager):
+        """Share the scale manager so tool previews can show real lengths"""
+        for tool in self.tools.values():
+            tool.scale_manager = scale_manager
+
+    def hover_tool(self, point):
+        """Forward an idle cursor position (or None when it leaves) to the current tool"""
+        self.current_tool.hover(point)
+
     def get_current_tool(self):
         """Get the current active tool"""
         return self.current_tool

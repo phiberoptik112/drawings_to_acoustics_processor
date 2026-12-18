@@ -88,7 +88,7 @@ def initialize_database(db_path=None):
 		# Create a README for users on first run
 		readme_path = os.path.join(user_dir, "README.txt")
 		if not os.path.exists(readme_path):
-			with open(readme_path, 'w') as f:
+			with open(readme_path, 'w', encoding='utf-8') as f:
 				f.write("Acoustic Analysis Tool - User Data Directory\n\n")
 				f.write("This directory contains your acoustic analysis projects and database.\n")
 				f.write("DO NOT DELETE this directory unless you want to lose your project data.\n\n")

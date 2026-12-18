@@ -20,6 +20,7 @@ from calculations.hvac_path_calculator import HVACPathCalculator
 from calculations.hvac_noise_engine import HVACNoiseEngine
 from help import HelpMixin
 from utils.settings_manager import get_settings_manager
+from utils.platform_utils import env_flag
 
 
 class FittingTableWidget(QTableWidget):
@@ -120,7 +121,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         if isinstance(segment, int):
             segment_id = segment
             import os
-            debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+            debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             if debug_enabled:
                 print(f"DEBUG_SEG: Dialog received segment ID {segment_id}, loading from database")
             
@@ -278,7 +279,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
         # Initial context compute (guard against premature clobbering)
         try:
             import os
-            debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+            debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
             if debug_enabled:
                 print("DEBUG_SEG_INIT: Calling initial refresh_context (pre-load)")
             self.refresh_context()
@@ -660,7 +661,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
     
     def refresh_context(self):
         import os
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
             print(f"\nDEBUG_SEG_CONTEXT: Refreshing context for segment dialog")
@@ -719,7 +720,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
     # --- Signal handlers ---
     def on_segment_changed(self, *args):
         import os
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
             print(f"\nDEBUG_SEG_CHANGE: Segment UI values changed, refreshing context")
@@ -786,7 +787,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
     def load_segment_data(self):
         """Load existing segment data for editing"""
         import os
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if not self.segment:
             if debug_enabled:
@@ -1026,7 +1027,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
     def reload_segment_from_database(self):
         """Reload segment data from database to reflect any external updates"""
         import os
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if not self.is_editing or not self.segment:
             if debug_enabled:
@@ -1151,7 +1152,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
             
         except Exception as e:
             import os
-            if os.environ.get('HVAC_DEBUG_EXPORT'):
+            if env_flag('HVAC_DEBUG_EXPORT'):
                 import traceback
                 traceback.print_exc()
             QMessageBox.critical(self, "Save Error", f"Failed to save segment:\n{str(e)}")
@@ -1166,7 +1167,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
     def apply_changes_to_segment(self, segment, session):
         """Apply UI changes to the session-attached segment instance"""
         import os
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
             print(f"DEBUG_SEG_SAVE: Applying changes to segment ID {segment.id}")
@@ -1218,7 +1219,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
     def trigger_path_recalculation(self):
         """Trigger path recalculation after segment changes"""
         import os
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
             print(f"DEBUG_SEG_SAVE: Triggering path recalculation for path {self.hvac_path_id}")
@@ -1235,7 +1236,7 @@ class HVACSegmentDialog(HelpMixin, QDialog):
     def update_segment_properties(self, segment):
         """Update segment properties - now deprecated in favor of direct updates in save_segment"""
         import os
-        debug_enabled = os.environ.get('HVAC_DEBUG_EXPORT')
+        debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
         
         if debug_enabled:
             print(f"DEBUG_SEG_UPDATE: update_segment_properties called (deprecated method)")

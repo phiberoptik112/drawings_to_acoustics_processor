@@ -141,7 +141,11 @@ def _ocr_page_to_units(page: fitz.Page, debug: bool = False) -> List[Dict[str, A
         # Call image_table_to_csv.py CLI
         script_path = os.path.join(os.path.dirname(__file__), "image_table_to_csv.py")
         cmd = [sys.executable, script_path, "--image", img_path, "--output", csv_path]
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
         if debug:
             print(f"[DEBUG] OCR subprocess rc={result.returncode}")
             if result.stdout:

@@ -73,9 +73,14 @@ Desktop application for LEED acoustic certification analysis built with PySide6.
 
 ### Prerequisites
 
-- Python 3.8 or higher
+- Python 3.10 to 3.13 (3.12 recommended)
 - pip package manager
 - Virtual environment (recommended)
+- The `materials/` folder (kept out of git; copy it in from an existing install)
+
+**On Windows:** double-click `run_windows.bat`. It creates the virtual
+environment, installs dependencies and starts the app. See
+[`docs/guides/WINDOWS_SETUP.md`](docs/guides/WINDOWS_SETUP.md).
 
 ### Setup
 
@@ -580,16 +585,16 @@ Elements without a drawing set assignment appear in the "No Drawing Set" categor
 
 ```bash
 # Run comprehensive enhanced MVP tests
-python test_mvp.py
+python tests/test_mvp.py
 
 # Run HVAC integration tests
-python test_hvac_integration.py
+python tests/test_hvac_integration.py
 
 # Run drawing comparison tests
-python test_dialog_integration.py
+python tests/test_dialog_integration.py
 
 # Run development structure tests
-python test_structure.py
+python tests/test_structure.py
 ```
 
 ## Technical Details

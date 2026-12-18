@@ -1,9 +1,23 @@
+import math
+import os
 from typing import Union, Optional
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt, QPoint, Signal, QRect, QTimer
 from PySide6.QtGui import QPainter, QPen, QBrush, QColor, QFont
 from drawing.drawing_tools import DrawingToolManager, ToolType
 from drawing.scale_manager import ScaleManager
+from drawing.component_glyphs import draw_component_glyph, draw_loose_end, component_label
+
+
+# Cursor per tool; SELECT switches to hand cursors over elements
+_TOOL_CURSORS = {
+    ToolType.SELECT: Qt.ArrowCursor,
+    ToolType.RECTANGLE: Qt.CrossCursor,
+    ToolType.POLYGON: Qt.CrossCursor,
+    ToolType.COMPONENT: Qt.CrossCursor,
+    ToolType.SEGMENT: Qt.CrossCursor,
+    ToolType.MEASURE: Qt.CrossCursor,
+}
 
 
 class DrawingOverlay(QWidget):
@@ -30,10 +44,18 @@ class DrawingOverlay(QWidget):
         # Make overlay transparent
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
         self.setStyleSheet("background-color: transparent;")
+        # Receive mouse moves without a button held (hover previews) and
+        # keyboard focus on click (Escape to cancel)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
         
         # Managers
         self.tool_manager = DrawingToolManager()
         self.scale_manager = ScaleManager()
+        self.tool_manager.set_scale_manager(self.scale_manager)
+        # Hover bookkeeping
+        self._last_hover_key = None
+        self._snap_lists_page = None
 
         # Zoom/base caches
         self._current_zoom_factor = 1.0
@@ -66,6 +88,7 @@ class DrawingOverlay(QWidget):
         
         # Page tracking for multi-page PDF support
         self.current_page = 1
+        self._warned_pageless = set()  # ids of page-less elements already reported
         
         # Element highlighting for analysis panel integration
         self._highlighted_element_id: Optional[object] = None
@@ -109,6 +132,7 @@ class DrawingOverlay(QWidget):
         
     def set_scale_manager(self, scale_manager):
         self.scale_manager = scale_manager
+        self.tool_manager.set_scale_manager(scale_manager)
         
     def set_tool(self, tool_type):
         self.tool_manager.set_tool(tool_type)
@@ -118,24 +142,72 @@ class DrawingOverlay(QWidget):
             self.setup_component_tool_duplicate_checker()
         if tool_type != ToolType.SELECT:
             self._clear_selection()
+        self.setCursor(_TOOL_CURSORS.get(tool_type, Qt.ArrowCursor))
+        self.update()
         
     def set_component_type(self, component_type):
         self.tool_manager.set_component_type(component_type)
     
     def update_segment_tool_components(self):
-        """Provide visible components to snapping logic."""
-        # In path_only_mode, filter to only components in visible paths
-        if self.path_only_mode:
-            visible_components = [
-                c for c in self.components
-                if self._is_component_in_visible_path(c)
-            ]
-            self.tool_manager.set_available_components(visible_components)
-        else:
-            # In normal mode, provide all components
-            self.tool_manager.set_available_components(self.components)
+        """Provide the components/segments the user can actually see to the
+        snapping logic, so ducts never snap to elements on another page or in
+        a hidden path."""
+        self.tool_manager.set_available_components(
+            [c for c in self.components if self._is_component_drawn(c)])
+        self.tool_manager.set_available_segments(
+            [sg for sg in self.segments if self._is_segment_drawn(sg)])
+        self._snap_lists_page = self.current_page
 
-        self.tool_manager.set_available_segments(self.segments)
+    def _on_current_page(self, element) -> bool:
+        """True when the element belongs to the page being viewed.
+
+        Fails closed: an element with no page is hidden rather than drawn on
+        every page. Every way into the overlay stamps a page, so a page-less
+        element means a bug upstream; it is reported once so it can be found.
+        """
+        page = element.get('page_number')
+        if page is None:
+            key = id(element)
+            if key not in self._warned_pageless:
+                self._warned_pageless.add(key)
+                print(f"WARNING: hiding overlay {element.get('type', 'element')} with no "
+                      f"page_number (db ids: comp={element.get('db_component_id')}, "
+                      f"seg={element.get('db_segment_id')}, path={element.get('hvac_path_id')})")
+            return False
+        return page == self.current_page
+
+    def _stamp_page(self, elements) -> None:
+        """Give page-less elements the page being viewed. Use only for elements
+        that were created on, or loaded for, the current page."""
+        for el in elements:
+            if isinstance(el, dict) and el.get('page_number') is None:
+                el['page_number'] = self.current_page
+
+    def _is_component_drawn(self, comp) -> bool:
+        """True when draw_components would draw this component."""
+        if not self._on_current_page(comp):
+            return False
+        if self.path_only_mode:
+            return self._is_component_in_visible_path(comp)
+        if self.hidden_paths:
+            # Hide only components explicitly registered to a hidden path;
+            # new, unregistered ones always render even if near one.
+            path_id = comp.get('hvac_path_id') or comp.get('db_path_id')
+            return not (path_id and path_id in self.hidden_paths)
+        return True
+
+    def _is_segment_drawn(self, seg) -> bool:
+        """True when draw_segments would draw this segment."""
+        if not self._on_current_page(seg):
+            return False
+        if self.path_only_mode:
+            return self._is_segment_in_visible_path(seg)
+        if self.hidden_paths:
+            # Same rule as components: explicit path registration only
+            path_id = seg.get('hvac_path_id') or seg.get('db_path_id')
+            return not (path_id and path_id in self.hidden_paths)
+        return True
+
     
     def setup_component_tool_duplicate_checker(self):
         """Set up the component tool with duplicate detection callback.
@@ -450,6 +522,8 @@ class DrawingOverlay(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             point = QPoint(event.x(), event.y())
+            self.setFocus(Qt.MouseFocusReason)
+            self.tool_manager.hover_tool(None)
 
             # Intercept for silencer placement mode
             if self._silencer_placement_mode:
@@ -457,6 +531,9 @@ class DrawingOverlay(QWidget):
                 self.update()
                 return
 
+            if self.tool_manager.current_tool_type == ToolType.SEGMENT:
+                # Element visibility/page may have changed since the tool was armed
+                self.update_segment_tool_components()
             self.coordinates_clicked.emit(event.x(), event.y())
 
             # Check for space click first when in SELECT mode
@@ -494,39 +571,79 @@ class DrawingOverlay(QWidget):
             self.update()
             return
 
-        # Handle hover detection for analysis panel integration
-        if not (event.buttons() & Qt.LeftButton):
-            self._handle_hover_detection(point)
+        tool_type = self.tool_manager.current_tool_type
 
         if event.buttons() & Qt.LeftButton:
-            if self.tool_manager.current_tool_type == ToolType.SELECT:
+            if tool_type == ToolType.SELECT:
                 self._handle_select_move(point)
             else:
                 self.tool_manager.update_tool(point)
             self.update()
+            return
+
+        # ---- No button held: hover feedback ----
+        hovered = self._handle_hover_detection(point)
+        tool = self.tool_manager.get_current_tool()
+
+        if tool_type == ToolType.SELECT:
+            self.setCursor(Qt.OpenHandCursor if hovered else Qt.ArrowCursor)
+            return
+
+        if tool_type == ToolType.SEGMENT and self._snap_lists_page != self.current_page:
+            self.update_segment_tool_components()
+
+        if tool_type == ToolType.POLYGON and getattr(tool, 'active', False):
+            # Rubber-band edge to the cursor between vertex clicks
+            self.tool_manager.update_tool(point)
+
+        self.tool_manager.hover_tool(point)
+        if tool_type == ToolType.SEGMENT:
+            on_target = getattr(tool, 'hover_target', None) is not None
+            self.setCursor(Qt.PointingHandCursor if on_target else Qt.CrossCursor)
+        if tool_type in (ToolType.COMPONENT, ToolType.SEGMENT) or getattr(tool, 'active', False):
+            # Only these tools draw anything while idle; skip repaints otherwise
+            self.update()
+
+    def leaveEvent(self, event):
+        """Drop hover previews when the cursor leaves the drawing."""
+        self.tool_manager.hover_tool(None)
+        if self._last_hover_key is not None:
+            self._last_hover_key = None
+            self.element_unhovered.emit()
+        self.update()
+        super().leaveEvent(event)
     
-    def _handle_hover_detection(self, point: QPoint):
-        """Detect which element is being hovered and emit signals for analysis panel."""
-        # Check components first
+    def _handle_hover_detection(self, point: QPoint) -> bool:
+        """Detect which element is being hovered and emit signals for the
+        analysis panel (only when the hovered element changes).
+
+        Returns True when the cursor is over any component or segment.
+        """
+        key = None
+        over_element = False
         comp = self._hit_test_component(point)
         if comp is not None and isinstance(comp, dict):
+            over_element = True
             elem_id = comp.get('id') or comp.get('db_id')
             if elem_id:
-                self.element_hovered.emit(elem_id, 'component')
-                return
-        
-        # Check segments
-        hit = self._hit_test_segment(point)
-        if hit is not None:
-            seg = hit.get('segment')
-            if isinstance(seg, dict):
-                elem_id = seg.get('id') or seg.get('db_id')
-                if elem_id:
-                    self.element_hovered.emit(elem_id, 'segment')
-                    return
-        
-        # Nothing hovered - emit unhover signal
-        self.element_unhovered.emit()
+                key = (elem_id, 'component')
+        else:
+            hit = self._hit_test_segment(point)
+            if hit is not None:
+                over_element = True
+                seg = hit.get('segment')
+                if isinstance(seg, dict):
+                    elem_id = seg.get('id') or seg.get('db_id')
+                    if elem_id:
+                        key = (elem_id, 'segment')
+
+        if key != self._last_hover_key:
+            self._last_hover_key = key
+            if key is None:
+                self.element_unhovered.emit()
+            else:
+                self.element_hovered.emit(*key)
+        return over_element
             
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -586,6 +703,8 @@ class DrawingOverlay(QWidget):
             if self.tool_manager.current_tool_type == ToolType.SELECT:
                 self._clear_selection()
             self.update()
+            return
+        super().keyPressEvent(event)
             
     # ---------------------- Element lifecycle ----------------------
     def _warn_if_scale_uncalibrated(self):
@@ -675,8 +794,9 @@ class DrawingOverlay(QWidget):
             # Assign unique element ID if not already present
             if '_element_id' not in element_data:
                 element_data['_element_id'] = self._generate_element_id()
-            # Assign page_number for multi-page PDF support
-            if 'page_number' not in element_data:
+            # Assign page_number for multi-page PDF support (also when the
+            # key is present but None, which used to slip through)
+            if element_data.get('page_number') is None:
                 element_data['page_number'] = self.current_page
             # Ensure saved_zoom is set for coordinate normalization during path matching
             if 'saved_zoom' not in element_data or element_data.get('saved_zoom') is None:
@@ -694,8 +814,9 @@ class DrawingOverlay(QWidget):
             # Assign unique element ID if not already present
             if '_element_id' not in element_data:
                 element_data['_element_id'] = self._generate_element_id()
-            # Assign page_number for multi-page PDF support
-            if 'page_number' not in element_data:
+            # Assign page_number for multi-page PDF support (also when the
+            # key is present but None, which used to slip through)
+            if element_data.get('page_number') is None:
                 element_data['page_number'] = self.current_page
 
             # Capture stable endpoint identifiers for robust relinking after reload.
@@ -746,8 +867,9 @@ class DrawingOverlay(QWidget):
         try:
             self.draw_rectangles(painter)
             self.draw_polygons(painter)
-            self.draw_components(painter)
+            # Ducts first so component glyphs and labels sit on top of them
             self.draw_segments(painter)
+            self.draw_components(painter)
             self._draw_noise_source_markers(painter)
             if self.show_measurements:
                 self.draw_measurements(painter)
@@ -760,6 +882,8 @@ class DrawingOverlay(QWidget):
             current_tool = self.tool_manager.get_current_tool()
             if current_tool and current_tool.active:
                 current_tool.draw_preview(painter)
+            elif current_tool:
+                current_tool.draw_hover(painter)
             self._draw_selection(painter)
             if self._highlighted_path_id is not None and self._highlighted_path_id in self.path_element_mapping:
                 try:
@@ -768,6 +892,8 @@ class DrawingOverlay(QWidget):
                     pen.setWidth(3)
                     painter.setPen(pen)
                     for seg in mapping.get('segments', []):
+                        if not self._on_current_page(seg):
+                            continue
                         painter.drawLine(int(seg.get('start_x', 0)), int(seg.get('start_y', 0)), int(seg.get('end_x', 0)), int(seg.get('end_y', 0)))
                     # Do not draw components here to avoid intercepting double-click hit tests visually
                 except Exception:
@@ -926,6 +1052,9 @@ class DrawingOverlay(QWidget):
         self.components = data.get('components', [])
         self.segments = data.get('segments', [])
         self.measurements = data.get('measurements', [])
+        # Loads are always for the page being viewed
+        self._stamp_page(self.components)
+        self._stamp_page(self.segments)
 
         # Ensure components have a usable/stable element id for in-memory linking
         # and relink segment endpoint component references to canonical component dicts.
@@ -1399,32 +1528,10 @@ class DrawingOverlay(QWidget):
     
     # ---------------------- Drawing primitives ----------------------
     def draw_components(self, painter):
-        drawn_count = 0
-        skipped_count = 0
-        page_skipped = 0
         for comp in self.components:
-            # Skip components that belong to a different page
-            comp_page = comp.get('page_number')
-            if comp_page is not None and comp_page != self.current_page:
-                page_skipped += 1
+            # Same page/visibility rules as hit-testing and snapping
+            if not self._is_component_drawn(comp):
                 continue
-            # Visibility rules:
-            # - path_only_mode: ONLY show components in visible paths (strict filtering)
-            # - normal mode: show all EXCEPT components in hidden_paths
-            if self.path_only_mode:
-                if not self._is_component_in_visible_path(comp):
-                    skipped_count += 1
-                    continue
-            elif self.hidden_paths:
-                # ONLY filter components that are EXPLICITLY registered to a hidden path
-                # (have hvac_path_id or db_path_id). New components without path registration
-                # should ALWAYS render, even if near a hidden path component.
-                comp_path_id = comp.get('hvac_path_id') or comp.get('db_path_id')
-                if comp_path_id and comp_path_id in self.hidden_paths:
-                    skipped_count += 1
-                    continue
-            # Show the component
-            drawn_count += 1
             x = comp.get('x', 0)
             y = comp.get('y', 0)
             comp_type = comp.get('component_type', 'unknown')
@@ -1432,81 +1539,53 @@ class DrawingOverlay(QWidget):
             # Check for highlighting from analysis panel
             is_highlighted = self._is_element_highlighted(comp, 'component')
             is_selected = self._is_element_selected(comp, 'component')
-            
-            # Determine base color
-            if comp_type == 'fan':
-                color = QColor(255, 100, 100)
-            elif comp_type == 'grille':
-                color = QColor(100, 255, 100)
-            elif comp_type == 'branch':
-                color = QColor(100, 100, 255)
-            elif comp_type == 'elbow':
-                color = QColor(255, 255, 100)
-            else:
-                color = QColor(150, 150, 150)
-            
-            # Apply highlighting/selection styling
+
             if is_selected:
-                # Selected: larger, with bright cyan outline
-                pen = QPen(QColor(0, 188, 212), 4)
-                brush = QBrush(color)
-                size = 14
+                outline, width, radius = QColor(0, 188, 212), 4, 12
             elif is_highlighted:
-                # Highlighted: pulsing effect with bright outline
-                pen = QPen(QColor(33, 150, 243), 3)
-                brush = QBrush(color.lighter(120))
-                size = 12
+                outline, width, radius = QColor(33, 150, 243), 3, 11
             else:
-                pen = QPen(color, 2)
-                brush = QBrush(color)
-                size = 8
-            
-            painter.setPen(pen)
-            painter.setBrush(brush)
-            painter.drawEllipse(x - size, y - size, size * 2, size * 2)
-            
-            # Draw text - use custom_type_label when component_type is 'custom'
-            if comp_type == 'custom':
-                label = comp.get('custom_type_label') or comp_type
-            else:
-                label = comp_type
-            painter.setPen(QPen(Qt.black))
-            painter.setFont(QFont("Arial", 8))
-            painter.drawText(x - 15, y + 25, label)
-            
+                outline, width, radius = None, 2, 9
+
+            draw_component_glyph(
+                painter, x, y, comp_type,
+                radius=radius, outline=outline, outline_width=width,
+                label=component_label(comp),
+            )
+
             # Draw highlight ring for selected elements
             if is_selected:
                 painter.setPen(QPen(QColor(0, 188, 212, 128), 2, Qt.DashLine))
                 painter.setBrush(Qt.NoBrush)
-                painter.drawEllipse(x - size - 4, y - size - 4, (size + 4) * 2, (size + 4) * 2)
+                painter.drawEllipse(x - radius - 5, y - radius - 5, (radius + 5) * 2, (radius + 5) * 2)
+
+    def _connection_points_on_page(self):
+        """Centres of drawn components (duct ends attach to these). Duct-to-duct
+        junctions are handled separately in draw_segments."""
+        comp_pts = [(int(c.get('x', 0)), int(c.get('y', 0)))
+                    for c in self.components if self._is_component_drawn(c)]
+        return comp_pts
 
     def draw_segments(self, painter):
-        drawn_count = 0
-        skipped_count = 0
-        page_skipped = 0
-        for seg in self.segments:
-            # Skip segments that belong to a different page
-            seg_page = seg.get('page_number')
-            if seg_page is not None and seg_page != self.current_page:
-                page_skipped += 1
-                continue
-            # Visibility rules (same as components):
-            # - path_only_mode: ONLY show segments in visible paths (strict filtering)
-            # - normal mode: show all EXCEPT segments in hidden_paths
-            if self.path_only_mode:
-                if not self._is_segment_in_visible_path(seg):
-                    skipped_count += 1
-                    continue
-            elif self.hidden_paths:
-                # ONLY filter segments that are EXPLICITLY registered to a hidden path
-                # (have hvac_path_id or db_path_id). New segments without path registration
-                # should ALWAYS render, even if near a hidden path segment.
-                seg_path_id = seg.get('hvac_path_id') or seg.get('db_path_id')
-                if seg_path_id and seg_path_id in self.hidden_paths:
-                    skipped_count += 1
-                    continue
-            # Show the segment
-            drawn_count += 1
+        drawn = [seg for seg in self.segments if self._is_segment_drawn(seg)]
+        comp_pts = self._connection_points_on_page()
+        end_pts = []
+        for seg in drawn:
+            end_pts.append((id(seg), int(seg.get('start_x', 0)), int(seg.get('start_y', 0))))
+            end_pts.append((id(seg), int(seg.get('end_x', 0)), int(seg.get('end_y', 0))))
+        tol2 = 6 * 6
+
+        def _is_loose(seg, x, y) -> bool:
+            for cx, cy in comp_pts:
+                if (cx - x) ** 2 + (cy - y) ** 2 <= tol2:
+                    return False
+            for sid, ex, ey in end_pts:
+                if sid != id(seg) and (ex - x) ** 2 + (ey - y) ** 2 <= tol2:
+                    return False
+            return True
+
+        loose_ends = []
+        for seg in drawn:
             start_x = seg.get('start_x', 0)
             start_y = seg.get('start_y', 0)
             end_x = seg.get('end_x', 0)
@@ -1515,6 +1594,8 @@ class DrawingOverlay(QWidget):
             # Check for highlighting from analysis panel
             is_highlighted = self._is_element_highlighted(seg, 'segment')
             is_selected = self._is_element_selected(seg, 'segment')
+            start_loose = _is_loose(seg, start_x, start_y)
+            end_loose = _is_loose(seg, end_x, end_y)
             
             # Apply styling based on state
             if is_selected:
@@ -1523,12 +1604,19 @@ class DrawingOverlay(QWidget):
             elif is_highlighted:
                 # Highlighted: bright blue, slightly thicker
                 pen = QPen(QColor(33, 150, 243), 5)
+            elif start_loose or end_loose:
+                # Not connected at one or both ends: dashed orange-red
+                pen = QPen(QColor(230, 90, 40), 3, Qt.DashLine)
             else:
                 # Default orange
                 pen = QPen(QColor(255, 165, 0), 3)
             
             painter.setPen(pen)
             painter.drawLine(start_x, start_y, end_x, end_y)
+            if start_loose:
+                loose_ends.append((start_x, start_y))
+            if end_loose:
+                loose_ends.append((end_x, end_y))
             
             # Draw midpoint marker for highlighted/selected segments
             mid_x = (start_x + end_x) // 2
@@ -1545,6 +1633,10 @@ class DrawingOverlay(QWidget):
             painter.setPen(QPen(Qt.black))
             painter.setFont(QFont("Arial", 8))
             painter.drawText(mid_x - 15, mid_y - 5, length_text)
+
+        # Loose-end markers on top of all lines
+        for x, y in loose_ends:
+            draw_loose_end(painter, x, y)
 
     def _draw_noise_source_markers(self, painter):
         """Draw noise source marker icons on the overlay."""
@@ -1892,6 +1984,8 @@ class DrawingOverlay(QWidget):
     def _handle_select_press(self, point):
         hit_comp = self._hit_test_component(point)
         hit_seg = self._hit_test_segment(point)
+        if hit_comp or hit_seg:
+            self.setCursor(Qt.ClosedHandCursor)
         if hit_comp:
             self._drag_active = True
             self._drag_last_point = point
@@ -1988,31 +2082,58 @@ class DrawingOverlay(QWidget):
         self._drag_last_point = None
         self._hit_target = None
         self._base_dirty = True
+        self.setCursor(Qt.OpenHandCursor if self._hit_test_component(point) or self._hit_test_segment(point) else Qt.ArrowCursor)
         self.update()
 
     def _hit_test_component(self, point):
+        """Nearest drawn component within 16 px of point."""
+        best = None
+        best_d2 = 16 * 16
         for comp in self.components:
-            comp_x = comp.get('x', 0)
-            comp_y = comp.get('y', 0)
-            if abs(point.x() - comp_x) <= 16 and abs(point.y() - comp_y) <= 16:
-                return comp
-        return None
+            dx = point.x() - comp.get('x', 0)
+            dy = point.y() - comp.get('y', 0)
+            d2 = dx * dx + dy * dy
+            if d2 <= best_d2 and self._is_component_drawn(comp):
+                best, best_d2 = comp, d2
+        return best
+
+    @staticmethod
+    def _point_to_segment_distance(px, py, x1, y1, x2, y2) -> float:
+        dx, dy = x2 - x1, y2 - y1
+        length_sq = dx * dx + dy * dy
+        if length_sq == 0:
+            return math.hypot(px - x1, py - y1)
+        t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / length_sq))
+        return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
     def _hit_test_segment(self, point):
+        """Nearest drawn segment to point. Endpoints (within 8 px) win over the
+        line body (within 6 px of the line itself, not its bounding box)."""
+        endpoint_tol = 8
+        line_tol = 6
+        px, py = point.x(), point.y()
+        best_end = None  # (distance, result)
+        best_line = None
         for seg in self.segments:
-            start_x = seg.get('start_x', 0)
-            start_y = seg.get('start_y', 0)
-            end_x = seg.get('end_x', 0)
-            end_y = seg.get('end_y', 0)
-            tolerance = 8
-            if abs(point.x() - start_x) <= tolerance and abs(point.y() - start_y) <= tolerance:
-                return {'segment': seg, 'endpoint': 'start'}
-            if abs(point.x() - end_x) <= tolerance and abs(point.y() - end_y) <= tolerance:
-                return {'segment': seg, 'endpoint': 'end'}
-            min_x, max_x = min(start_x, end_x) - tolerance, max(start_x, end_x) + tolerance
-            min_y, max_y = min(start_y, end_y) - tolerance, max(start_y, end_y) + tolerance
-            if min_x <= point.x() <= max_x and min_y <= point.y() <= max_y:
-                return {'segment': seg, 'endpoint': None}
+            x1, y1 = seg.get('start_x', 0), seg.get('start_y', 0)
+            x2, y2 = seg.get('end_x', 0), seg.get('end_y', 0)
+            d_start = math.hypot(px - x1, py - y1)
+            d_end = math.hypot(px - x2, py - y2)
+            d_line = self._point_to_segment_distance(px, py, x1, y1, x2, y2)
+            if min(d_start, d_end) > endpoint_tol and d_line > line_tol:
+                continue
+            if not self._is_segment_drawn(seg):
+                continue
+            if d_start <= endpoint_tol and (best_end is None or d_start < best_end[0]):
+                best_end = (d_start, {'segment': seg, 'endpoint': 'start'})
+            if d_end <= endpoint_tol and (best_end is None or d_end < best_end[0]):
+                best_end = (d_end, {'segment': seg, 'endpoint': 'end'})
+            if d_line <= line_tol and (best_line is None or d_line < best_line[0]):
+                best_line = (d_line, {'segment': seg, 'endpoint': None})
+        if best_end is not None:
+            return best_end[1]
+        if best_line is not None:
+            return best_line[1]
         return None
 
     def _hit_test_space(self, point):
@@ -2752,6 +2873,7 @@ class DrawingOverlay(QWidget):
             if a_page is None or b_page is None:
                 return True
             return a_page == b_page
+        
 
         print(f"\n=== PATH ELEMENT REGISTRATION DEBUG: Path {path_id} ===\n")
         print(f"DEBUG: Registering {len(components or [])} components and {len(segments or [])} segments")

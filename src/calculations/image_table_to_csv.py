@@ -79,10 +79,17 @@ def configure_tesseract_executable(explicit_path: Optional[str]) -> None:
         logger.debug(f"Configured tesseract executable from environment: {env_path}")
         return
 
-    default_windows_path = r"C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
-    if os.name == "nt" and os.path.exists(default_windows_path):
-        pytesseract.pytesseract.tesseract_cmd = default_windows_path
-        logger.debug(f"Configured tesseract executable from Windows default: {default_windows_path}")
+    if os.name == "nt":
+        candidates = [
+            os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Tesseract-OCR", "tesseract.exe"),
+            os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Tesseract-OCR", "tesseract.exe"),
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Tesseract-OCR", "tesseract.exe"),
+        ]
+        for candidate in candidates:
+            if os.path.exists(candidate):
+                pytesseract.pytesseract.tesseract_cmd = candidate
+                logger.debug(f"Configured tesseract executable from Windows default: {candidate}")
+                return
 
 
 def read_image_bgr(image_path: str) -> np.ndarray:
