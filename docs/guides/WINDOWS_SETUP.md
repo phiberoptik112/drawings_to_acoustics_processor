@@ -8,7 +8,7 @@ and keep it current with `git pull`. To build a standalone `.exe` instead, see
 
 | Tool | Where | Notes |
 |---|---|---|
-| Python 3.12 | https://www.python.org/downloads/windows/ | 3.10 to 3.13 also work. Keep **"py launcher"** ticked. Untick "Install for all users" if you have no admin rights. |
+| Python 3.12 | https://www.python.org/downloads/windows/ | 3.11 to 3.13 also work. Keep **"py launcher"** ticked. Untick "Install for all users" if you have no admin rights. |
 | Git for Windows | https://git-scm.com/download/win | The default options are fine. It signs you in to GitHub the first time you clone. |
 | Tesseract OCR *(optional)* | https://github.com/UB-Mannheim/tesseract/wiki | Only needed to import component schedules from images or scanned PDFs. |
 
