@@ -95,6 +95,33 @@ class DrawingTool(QObject):
         """Draw preview of current tool operation"""
         pass
 
+    def _draw_tag(self, painter, x, y, text, color):
+        """Small pill label next to the cursor."""
+        painter.save()
+        try:
+            from PySide6.QtGui import QFont
+            font = QFont("Arial", 8)
+            font.setBold(True)
+            painter.setFont(font)
+            m = painter.fontMetrics()
+            w = m.horizontalAdvance(text) + 10
+            h = m.height() + 4
+            rect = QRect(int(x) + 14, int(y) - h - 6, w, h)
+            # Keep the tag on the visible drawing: flip left/down at the edges
+            device = painter.device()
+            if device is not None:
+                if rect.right() > device.width() - 2:
+                    rect.moveRight(int(x) - 14)
+                if rect.top() < 2:
+                    rect.moveTop(int(y) + 14)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(color))
+            painter.drawRoundedRect(rect, 4, 4)
+            painter.setPen(QPen(QColor(255, 255, 255)))
+            painter.drawText(rect, Qt.AlignCenter, text)
+        finally:
+            painter.restore()
+
 
 class RectangleTool(DrawingTool):
     """Tool for drawing rectangles (room boundaries)"""
@@ -186,6 +213,9 @@ class SelectionTool(DrawingTool):
 
 class ComponentTool(DrawingTool):
     """Tool for placing HVAC components with duplicate detection visual feedback"""
+
+    # Emitted instead of placing when the gesture looks like drawing a duct
+    wrong_tool = Signal(str)
     
     def __init__(self, component_type="ahu"):
         super().__init__()
@@ -195,6 +225,8 @@ class ComponentTool(DrawingTool):
         self.brush = QBrush(QColor(220, 100, 50, 100))
         self.current_zoom_factor = 1.0  # Track zoom for saved_zoom field
         
+        self.available_components = []  # drawn components, to spot a duct gesture
+
         # Duplicate checking state for visual feedback
         self.duplicate_check_callback = None  # Set by drawing_overlay
         self.current_page = 1
@@ -254,6 +286,10 @@ class ComponentTool(DrawingTool):
         """Complete component placement"""
         if self.active:
             self.active = False
+            if self._is_duct_gesture(point):
+                self.wrong_tool.emit("That looks like a duct, so nothing was placed. "
+                                     "Press D for the Duct tool, then drag again.")
+                return
             result = {
                 'type': 'component',
                 'component_type': self.component_type,
@@ -267,6 +303,14 @@ class ComponentTool(DrawingTool):
             }
             self.finished.emit(result)
             
+    def _is_duct_gesture(self, point):
+        """True for a drag that starts on an existing component and leaves it."""
+        start = self.start_point
+        if start is None or math.hypot(point.x() - start.x(), point.y() - start.y()) < 30:
+            return False
+        return any(math.hypot(c.get('x', 0) - start.x(), c.get('y', 0) - start.y()) <= 15
+                   for c in self.available_components)
+
     def _draw_ghost(self, painter, point, alpha):
         outline = None
         if self.is_near_visible_path_component:
@@ -303,6 +347,9 @@ class ComponentTool(DrawingTool):
         """Ghost of the component that a click will place"""
         if self.hover_point is not None:
             self._draw_ghost(painter, self.hover_point, 130)
+            if not self.is_near_visible_path_component:
+                self._draw_tag(painter, self.hover_point.x(), self.hover_point.y(),
+                               f"Place {component_label(self.component_type)}", QColor(230, 81, 0))
 
 
 class SegmentTool(DrawingTool):
@@ -310,6 +357,8 @@ class SegmentTool(DrawingTool):
     
     # Signal emitted when segment validation fails (e.g., not connected to components)
     validation_error = Signal(str)
+    # Emitted for a plain click, which draws no duct
+    wrong_tool = Signal(str)
     
     def __init__(self):
         super().__init__()
@@ -460,6 +509,7 @@ class SegmentTool(DrawingTool):
     def start(self, point):
         """Start segment drawing - try to connect to nearby component or segment"""
         super().start(point)
+        self._press_point = point
         self.from_segment = None
         self.to_segment = None
         self.to_component = None
@@ -515,6 +565,12 @@ class SegmentTool(DrawingTool):
         logger.debug("DEBUG: SegmentTool.finish - method called, active: %s", self.active)
         if self.active:
             logger.debug("DEBUG: SegmentTool.finish - tool is active, processing")
+            pressed = getattr(self, '_press_point', None)
+            if pressed is not None and math.hypot(point.x() - pressed.x(), point.y() - pressed.y()) < 10:
+                self.cancel()
+                self.wrong_tool.emit("Ducts are drawn by dragging from one component to another. "
+                                     "To place equipment, press C for the Component tool.")
+                return
             self.current_point = point
 
             # Try to find a component at the end point
@@ -571,9 +627,9 @@ class SegmentTool(DrawingTool):
                     missing.append("end point")
                 
                 error_msg = (
-                    f"Segment must connect to HVAC components at both endpoints.\n\n"
+                    f"A duct must connect to HVAC components at both ends.\n\n"
                     f"Missing connection at: {', '.join(missing)}\n\n"
-                    f"Tip: Draw segments between placed HVAC components (AHU, VAV, Diffuser, etc.)"
+                    f"Tip: Draw ducts between placed HVAC components (AHU, VAV, Diffuser, etc.)"
                 )
                 logger.debug("DEBUG: Segment rejected - must connect to components at both endpoints. Missing: %s", ', '.join(missing))
                 self.validation_error.emit(error_msg)
@@ -673,33 +729,6 @@ class SegmentTool(DrawingTool):
             logger.debug("DEBUG: get_result - segment too short (%s pixels)", length_pixels)
         return None
         
-    def _draw_tag(self, painter, x, y, text, color):
-        """Small pill label next to the cursor."""
-        painter.save()
-        try:
-            from PySide6.QtGui import QFont
-            font = QFont("Arial", 8)
-            font.setBold(True)
-            painter.setFont(font)
-            m = painter.fontMetrics()
-            w = m.horizontalAdvance(text) + 10
-            h = m.height() + 4
-            rect = QRect(int(x) + 14, int(y) - h - 6, w, h)
-            # Keep the tag on the visible drawing: flip left/down at the edges
-            device = painter.device()
-            if device is not None:
-                if rect.right() > device.width() - 2:
-                    rect.moveRight(int(x) - 14)
-                if rect.top() < 2:
-                    rect.moveTop(int(y) + 14)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QBrush(color))
-            painter.drawRoundedRect(rect, 4, 4)
-            painter.setPen(QPen(QColor(255, 255, 255)))
-            painter.drawText(rect, Qt.AlignCenter, text)
-        finally:
-            painter.restore()
-
     def draw_hover(self, painter):
         """Before pressing: show what the duct would start from."""
         if self.hover_point is None:
@@ -1004,7 +1033,8 @@ class DrawingToolManager(QObject):
             self.tools[ToolType.COMPONENT].set_component_type(component_type)
     
     def set_available_components(self, components):
-        """Set available components for segment tool"""
+        """Set the drawn components for the duct and component tools"""
+        self.tools[ToolType.COMPONENT].available_components = components
         if ToolType.SEGMENT in self.tools:
             self.tools[ToolType.SEGMENT].set_available_components(components)
             

@@ -4,17 +4,20 @@ The Drawing Interface is where you work with PDF drawings to define spaces and H
 
 ## Drawing Tools
 
-- **Rectangle**: Draw room boundaries
-- **Polygon**: Draw complex room shapes
-- **Component**: Place HVAC components (AHUs, diffusers, etc.)
-- **Segment**: Connect components with duct runs
+- **Select/Edit** (V): Select, move and edit elements
+- **Component** (C): Place equipment (AHUs, VAVs, diffusers, etc.) with one click. The arrow on the button picks the type.
+- **Duct** (D): Drag from one component to another to draw a duct run
+- **Room** (R) and **Room (polygon)** (P): Outline spaces
+- **Measure** (M) and **Noise Src** (N)
+
+The colored label on the drawing names the active tool. Press Esc to cancel what you are drawing.
 
 ## Workflow
 
 1. **Set the scale** using the calibration tool (📏)
 2. **Draw spaces** using rectangle or polygon tools
 3. **Place components** for HVAC equipment
-4. **Connect with segments** to define duct paths
+4. **Connect them with ducts** to define duct paths
 
 ## Navigation
 
@@ -55,11 +58,11 @@ Components include:
 - Elbows and Transitions
 
 ### segment_tool
-**Segment Tool**
+**Duct Tool**
 
-Click on a component to start, then click on another component to create a duct segment connecting them.
+Press on a component, drag to another component and release. Green means the duct will connect, red means the end is loose.
 
-Segments have:
+Ducts have:
 - Length (calculated from scale)
 - Duct dimensions
 - Lining properties
