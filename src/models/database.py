@@ -18,10 +18,13 @@ logger = logging.getLogger(__name__)
 try:
     from utils import ensure_user_data_directory, is_bundled_executable, log_environment_info
 except ImportError:
-    # Fallback if utils not available - use ~/Library/Application Support (not Documents,
-    # which is iCloud-synced and may have files evicted to cloud storage)
+    # Fallback if utils not available. macOS avoids Documents, which is
+    # iCloud-synced and may have files evicted to cloud storage.
     def ensure_user_data_directory():
-        user_dir = os.path.expanduser("~/Library/Application Support/AcousticAnalysis")
+        user_dir = os.path.expanduser(
+            "~/Library/Application Support/AcousticAnalysis" if sys.platform == "darwin"
+            else "~/Documents/AcousticAnalysis"
+        )
         os.makedirs(user_dir, exist_ok=True)
         return user_dir
     
@@ -43,8 +46,8 @@ def initialize_database(db_path=None):
 	"""Initialize the database connection and create tables
 	
 	Handles both development and bundled deployment scenarios.
-	User project data is always stored in Documents/AcousticAnalysis
-	regardless of deployment type.
+	User project data is stored in utils.get_user_data_directory() unless a
+	custom path is set in Database Settings.
 	"""
 	global engine, SessionLocal
 	
@@ -60,6 +63,7 @@ def initialize_database(db_path=None):
 	in_memory = db_path == ':memory:'
 	
 	if db_path is None:
+		user_dir = None  # stays None for a custom path
 		# Check for custom database path from settings
 		try:
 			from utils.settings_manager import get_settings_manager
@@ -73,21 +77,18 @@ def initialize_database(db_path=None):
 		
 		# If no custom path, use default
 		if db_path is None:
-			# Use ~/Library/Application Support — excluded from iCloud Drive sync so
-			# macOS will never evict this file as a "dataless" iCloud placeholder.
 			user_dir = ensure_user_data_directory()
 			db_path = os.path.join(user_dir, "acoustic_analysis.db")
 		
 		# Ensure we're using the correct path - never use debug_data
 		if "debug_data" in db_path:
-			user_dir = os.path.expanduser("~/Library/Application Support/AcousticAnalysis")
-			os.makedirs(user_dir, exist_ok=True)
+			user_dir = ensure_user_data_directory()
 			db_path = os.path.join(user_dir, "acoustic_analysis.db")
 			logger.warning(f"Corrected database path from debug_data to: {db_path}")
 		
 		# Create a README for users on first run
-		readme_path = os.path.join(user_dir, "README.txt")
-		if not os.path.exists(readme_path):
+		readme_path = os.path.join(user_dir, "README.txt") if user_dir else None
+		if readme_path and not os.path.exists(readme_path):
 			with open(readme_path, 'w', encoding='utf-8') as f:
 				f.write("Acoustic Analysis Tool - User Data Directory\n\n")
 				f.write("This directory contains your acoustic analysis projects and database.\n")
@@ -121,7 +122,8 @@ def initialize_database(db_path=None):
 	# Detect this before SQLAlchemy tries to open the file.
 	if not in_memory and os.path.exists(db_path):
 		stat = os.stat(db_path)
-		if stat.st_size > 0 and stat.st_blocks == 0:
+		# st_blocks does not exist on Windows (and neither does iCloud eviction)
+		if stat.st_size > 0 and getattr(stat, "st_blocks", None) == 0:
 			raise RuntimeError(
 				f"The database file appears to have been evicted to iCloud Drive and is "
 				f"no longer available locally:\n\n{db_path}\n\n"
@@ -158,7 +160,15 @@ def initialize_database(db_path=None):
 	from . import project, drawing, space, hvac, rt60_models, mechanical, drawing_sets, partition, radiated_noise
 
 	# Create all tables
-	Base.metadata.create_all(bind=engine)
+	try:
+		Base.metadata.create_all(bind=engine)
+	except Exception:
+		# Leave no half-initialized engine behind, or the next call with the same
+		# path would return early as if the database were ready.
+		engine.dispose()
+		engine = None
+		SessionLocal = None
+		raise
 	
 	# Run idempotent schema migrations for legacy DBs
 	# Each migration should be idempotent (safe to run multiple times)
@@ -191,13 +201,6 @@ def initialize_database(db_path=None):
 	try:
 		from .migrate_hvac_drawing_sets import ensure_hvac_drawing_sets_schema
 		run_migration("HVAC drawing sets schema", ensure_hvac_drawing_sets_schema)
-	except ImportError:
-		pass
-
-	# Spaces drawing set association
-	try:
-		from .migrate_space_drawing_sets import ensure_space_drawing_sets_schema
-		run_migration("Space drawing sets schema", ensure_space_drawing_sets_schema)
 	except ImportError:
 		pass
 
@@ -244,6 +247,20 @@ def initialize_database(db_path=None):
 	try:
 		from .migrate_radiated_noise_schema import ensure_radiated_noise_schema
 		run_migration("Radiated noise schema", ensure_radiated_noise_schema)
+	except ImportError:
+		pass
+
+	# Any model column the steps above do not know about
+	try:
+		from .migrate_model_columns import ensure_model_columns
+		run_migration("Model columns", ensure_model_columns)
+	except ImportError:
+		pass
+
+	# Spaces drawing set association (reads spaces.drawing_id, so after the columns)
+	try:
+		from .migrate_space_drawing_sets import ensure_space_drawing_sets_schema
+		run_migration("Space drawing sets schema", ensure_space_drawing_sets_schema)
 	except ImportError:
 		pass
 

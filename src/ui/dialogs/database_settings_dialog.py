@@ -21,6 +21,7 @@ from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
 
 from models import initialize_database, close_database
+from utils import get_user_data_directory
 from utils.settings_manager import get_settings_manager
 from utils.database_manager import (
     get_database_info,
@@ -157,7 +158,7 @@ class DatabaseSettingsDialog(QDialog):
         
         reset_info = QLabel(
             "Clear the custom database path and use the default location:\n"
-            "~/Documents/AcousticAnalysis/acoustic_analysis.db"
+            + os.path.join(get_user_data_directory(), "acoustic_analysis.db")
         )
         reset_info.setWordWrap(True)
         reset_info.setStyleSheet("color: #666; margin-bottom: 10px;")
@@ -199,7 +200,7 @@ class DatabaseSettingsDialog(QDialog):
         
         if not self.current_db_path:
             # Fall back to default
-            self.current_db_path = os.path.expanduser("~/Documents/AcousticAnalysis/acoustic_analysis.db")
+            self.current_db_path = os.path.join(get_user_data_directory(), "acoustic_analysis.db")
         
         # Display current path
         self.current_path_label.setText(self.current_db_path)

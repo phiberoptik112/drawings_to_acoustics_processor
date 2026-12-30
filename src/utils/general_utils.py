@@ -64,21 +64,29 @@ def get_user_data_directory():
     """
     Get the user data directory for storing project databases.
 
-    Uses ~/Library/Application Support/AcousticAnalysis/ which macOS explicitly
-    excludes from iCloud Drive syncing and storage-optimization eviction, preventing
-    the database from being made 'dataless' (unreadable) by iCloud.
+    macOS: ~/Library/Application Support/AcousticAnalysis/, which is excluded from
+    iCloud Drive syncing and storage-optimization eviction, preventing the database
+    from being made 'dataless' (unreadable) by iCloud.
+
+    Windows and Linux: ~/Documents/AcousticAnalysis/. Earlier versions used the
+    macOS path there too; a database already in that folder stays in use.
 
     Returns:
         str: Absolute path to user data directory
     """
-    return os.path.expanduser("~/Library/Application Support/AcousticAnalysis/")
+    mac_dir = os.path.expanduser("~/Library/Application Support/AcousticAnalysis/")
+    if sys.platform == "darwin":
+        return mac_dir
+    if os.path.exists(os.path.join(mac_dir, "acoustic_analysis.db")):
+        return mac_dir
+    return os.path.expanduser("~/Documents/AcousticAnalysis/")
 
 
 def ensure_user_data_directory():
     """
     Ensure the user data directory exists and migrate legacy data if needed.
 
-    Migrates the database from the old ~/Documents/AcousticAnalysis/ path to the
+    On macOS, migrates the database from the old ~/Documents/AcousticAnalysis/ path to the
     new ~/Library/Application Support/AcousticAnalysis/ path on first run so that
     existing user projects are not lost.
 

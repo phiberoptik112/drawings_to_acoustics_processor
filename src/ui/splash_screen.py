@@ -14,6 +14,7 @@ from models import initialize_database, get_session, Project
 from ui.dialogs.project_dialog import ProjectDialog
 from ui.project_dashboard import ProjectDashboard
 from data.silencer_database import populate_silencer_database
+from utils import get_user_data_directory
 
 # Import version utilities with fallback
 try:
@@ -40,18 +41,10 @@ class SplashScreen(QWidget):
     def init_database(self):
         """Initialize the database connection"""
         # Set default fallback so init_ui always has db_path available
-        self.db_path = os.path.expanduser("~/Documents/AcousticAnalysis/acoustic_analysis.db")
+        self.db_path = os.path.join(get_user_data_directory(), "acoustic_analysis.db")
         try:
             self.db_path = initialize_database()
             logger.debug("DEBUG: Splash screen initialized database at: %s", self.db_path)
-            
-            # Verify we're using the correct path (not debug_data)
-            if "debug_data" in self.db_path:
-                print(f"ERROR: Database path contains 'debug_data'! This should not happen.")
-                # Force reinitialize with correct path
-                correct_path = os.path.expanduser("~/Documents/AcousticAnalysis/acoustic_analysis.db")
-                self.db_path = initialize_database(correct_path)
-                logger.debug("DEBUG: Reinitialized with correct path: %s", self.db_path)
             
             # Populate silencer database if it's empty
             try:
