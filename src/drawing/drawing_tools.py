@@ -87,6 +87,17 @@ class DrawingTool(QObject):
         self.start_point = None
         self.current_point = None
         
+    def rescale(self, factor):
+        """Keep a half-finished shape on the same page position after a zoom."""
+        self.start_point = self._scaled(self.start_point, factor)
+        self.current_point = self._scaled(self.current_point, factor)
+
+    @staticmethod
+    def _scaled(point, factor):
+        if point is None:
+            return None
+        return QPoint(round(point.x() * factor), round(point.y() * factor))
+
     def get_result(self):
         """Get the result of the tool operation"""
         return {}
@@ -849,6 +860,10 @@ class PolygonTool(DrawingTool):
         self.vertices = []
         self._closed = False
 
+    def rescale(self, factor):
+        super().rescale(factor)
+        self.vertices = [self._scaled(p, factor) for p in self.vertices]
+
     def _compute_bounds(self):
         if not self.vertices:
             return None
@@ -981,6 +996,7 @@ class DrawingToolManager(QObject):
         
         self.current_tool_type = ToolType.SELECT
         self.current_tool = self.tools[self.current_tool_type]
+        self._zoom_factor = 1.0
         
         # Connect tool signals
         for tool in self.tools.values():
@@ -1015,6 +1031,10 @@ class DrawingToolManager(QObject):
     
     def set_zoom_factor(self, zoom_factor):
         """Set zoom factor for tools that need coordinate tracking (e.g., ComponentTool)"""
+        if zoom_factor and zoom_factor > 0:
+            if self.current_tool.active:
+                self.current_tool.rescale(zoom_factor / self._zoom_factor)
+            self._zoom_factor = zoom_factor
         if ToolType.COMPONENT in self.tools:
             self.tools[ToolType.COMPONENT].set_zoom_factor(zoom_factor)
             

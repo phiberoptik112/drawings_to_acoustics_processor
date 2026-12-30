@@ -18,8 +18,9 @@ The Drawing Interface is where you work with PDF drawings to define spaces and H
 
 ## Navigation
 
-- Scroll wheel to zoom in/out
-- Click and drag to pan
+- Scroll wheel to move up/down, Shift + scroll wheel to move sideways
+- Ctrl + scroll wheel (Cmd on macOS) to zoom around the cursor
+- Hold the middle mouse button and drag to pan
 - Use page controls to navigate multi-page PDFs
 
 ---

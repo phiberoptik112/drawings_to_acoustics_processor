@@ -560,6 +560,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
 
         # Position overlay on top
         self.drawing_overlay.setParent(self.pdf_viewer.pdf_label)
+        self.pdf_viewer.add_navigation_source(self.drawing_overlay)
 
         # Active-tool badge pinned to the top-left of the visible drawing area.
         # It is a child of the scroll viewport (not the page), so it stays put
