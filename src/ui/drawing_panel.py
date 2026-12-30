@@ -70,6 +70,7 @@ class DrawingPanel(QWidget):
 
 		# Overlay is parented to the PDF label to float over the pixmap
 		self.drawing_overlay.setParent(self.pdf_viewer.pdf_label)
+		self.pdf_viewer.add_navigation_source(self.drawing_overlay)
 
 		layout.addWidget(container)
 		self.setLayout(layout)

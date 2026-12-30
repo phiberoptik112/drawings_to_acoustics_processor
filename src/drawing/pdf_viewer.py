@@ -3,16 +3,24 @@ PDF Viewer component using PyMuPDF for displaying architectural drawings
 """
 
 import fitz  # PyMuPDF
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
+from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
                              QScrollArea, QPushButton, QSlider, QComboBox,
                              QMessageBox, QSizePolicy, QRubberBand)
-from PySide6.QtCore import Qt, Signal, QRect, QPoint, QSize, QTimer
+from PySide6.QtCore import Qt, Signal, QEvent, QRect, QPoint, QPointF, QSize, QTimer
 from PySide6.QtGui import QPixmap, QImage, QPainter, QPen, QColor
 import os
 
 
+MIN_ZOOM = 0.25
+MAX_ZOOM = 4.0
+
+
 class PDFViewer(QWidget):
-    """PDF viewer widget with zoom and page navigation"""
+    """PDF viewer widget with zoom and page navigation
+
+    Mouse navigation: wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel
+    (Cmd on macOS) zooms around the cursor, middle-button drag pans.
+    """
     
     # Signals
     coordinates_clicked = Signal(float, float)  # PDF coordinates clicked
@@ -35,6 +43,14 @@ class PDFViewer(QWidget):
         self._rubber_band = None
         self._origin = QPoint()
         self.selection_rect_pdf = None  # (x0,y0,x1,y1) in PDF coords at 100%
+        # Ctrl+wheel steps waiting to be applied together
+        self._wheel_zoom_delta = 0.0
+        self._wheel_zoom_anchor = QPointF()
+        self._wheel_zoom_timer = QTimer(self)
+        self._wheel_zoom_timer.setSingleShot(True)
+        self._wheel_zoom_timer.setInterval(15)
+        self._wheel_zoom_timer.timeout.connect(self._apply_wheel_zoom)
+        self._pan_last = None  # last global position while middle-dragging
         
         self.init_ui()
         self.selection_mode = 'free'  # 'free' | 'column' | 'row'
@@ -63,6 +79,8 @@ class PDFViewer(QWidget):
         self.pdf_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         
         self.scroll_area.setWidget(self.pdf_label)
+        self.add_navigation_source(self.pdf_label)
+        self.add_navigation_source(self.scroll_area.viewport())
         layout.addWidget(self.scroll_area)
         
         # Status bar
@@ -246,12 +264,7 @@ class PDFViewer(QWidget):
         zoom_percent = int(zoom_factor * 100)
         self.zoom_slider.setValue(zoom_percent)
         
-        # Update combo if it's a standard value
-        if f"{zoom_percent}%" in [self.zoom_combo.itemText(i) for i in range(self.zoom_combo.count())]:
-            self.zoom_combo.setCurrentText(f"{zoom_percent}%")
-        else:
-            self.zoom_combo.setCurrentText("Custom")
-            
+        self._show_zoom_in_combo()
         self.render_page()
         self.scale_changed.emit(zoom_factor)
         
@@ -260,9 +273,22 @@ class PDFViewer(QWidget):
         zoom_factor = value / 100.0
         if abs(self.zoom_factor - zoom_factor) > 0.01:  # Avoid recursive calls
             self.zoom_factor = zoom_factor
+            self._show_zoom_in_combo()
             self.render_page()
             self.scale_changed.emit(zoom_factor)
-            
+
+    def _show_zoom_in_combo(self):
+        """Show the zoom in the preset list without triggering a preset.
+
+        A zoom that is not a preset is shown as placeholder text with nothing
+        selected, so every preset (100% included) stays pickable.
+        """
+        text = f"{int(self.zoom_factor * 100)}%"
+        self.zoom_combo.blockSignals(True)
+        self.zoom_combo.setPlaceholderText(text)
+        self.zoom_combo.setCurrentIndex(self.zoom_combo.findText(text))
+        self.zoom_combo.blockSignals(False)
+
     def zoom_preset_changed(self, text):
         """Handle zoom preset combo change"""
         if text.endswith("%"):
@@ -310,6 +336,83 @@ class PDFViewer(QWidget):
         
         self.set_zoom(zoom_factor)
         
+    # ---- Wheel and middle-button navigation ----
+    def add_navigation_source(self, widget):
+        """Let the wheel and middle button over ``widget`` move this viewer.
+
+        Needed for anything stacked on the page, such as the drawing overlay,
+        because that is the widget the mouse events are sent to.
+        """
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind == QEvent.Wheel:
+            return self._handle_wheel(event)
+        if kind == QEvent.MouseButtonPress and event.button() == Qt.MiddleButton:
+            self._pan_last = event.globalPosition()
+            obj.grabMouse(Qt.ClosedHandCursor)
+            return True
+        if kind == QEvent.MouseMove and self._pan_last is not None:
+            moved = event.globalPosition() - self._pan_last
+            self._pan_last = event.globalPosition()
+            self._scroll_by(-moved.x(), -moved.y())
+            return True
+        if kind == QEvent.MouseButtonRelease and event.button() == Qt.MiddleButton:
+            self._pan_last = None
+            obj.releaseMouse()
+            return True
+        return super().eventFilter(obj, event)
+
+    def _scroll_by(self, dx, dy):
+        hbar = self.scroll_area.horizontalScrollBar()
+        vbar = self.scroll_area.verticalScrollBar()
+        hbar.setValue(hbar.value() + round(dx))
+        vbar.setValue(vbar.value() + round(dy))
+
+    def _handle_wheel(self, event):
+        if not self.pdf_document:
+            return False
+        angle, pixels = event.angleDelta(), event.pixelDelta()
+        if event.modifiers() & Qt.ControlModifier:
+            # One notch is 120. Trackpads and fast wheels send many small steps,
+            # so they are collected and the page is rendered once.
+            self._wheel_zoom_delta += angle.y()
+            self._wheel_zoom_anchor = event.globalPosition()
+            if not self._wheel_zoom_timer.isActive():
+                self._wheel_zoom_timer.start()
+        else:
+            if not pixels.isNull():
+                dx, dy = pixels.x(), pixels.y()
+            else:
+                step = QApplication.wheelScrollLines() * 20 / 120
+                dx, dy = angle.x() * step, angle.y() * step
+            if event.modifiers() & Qt.ShiftModifier and not dx:
+                dx, dy = dy, 0
+            self._scroll_by(-dx, -dy)
+        event.accept()
+        return True
+
+    def _apply_wheel_zoom(self):
+        delta, self._wheel_zoom_delta = self._wheel_zoom_delta, 0.0
+        self.zoom_around(self.zoom_factor * 1.2 ** (delta / 120), self._wheel_zoom_anchor)
+
+    def zoom_around(self, zoom_factor, global_pos):
+        """Zoom while keeping the page point under ``global_pos`` where it is."""
+        # Fit Width/Page can go below MIN_ZOOM on large sheets; do not jump back up
+        zoom_factor = max(min(MIN_ZOOM, self.zoom_factor), min(MAX_ZOOM, zoom_factor))
+        if not self.pdf_document or abs(zoom_factor - self.zoom_factor) < 1e-6:
+            return
+        old_zoom = self.zoom_factor
+        page_pos = self.pdf_label.mapFromGlobal(global_pos) / old_zoom
+        view_pos = self.scroll_area.viewport().mapFromGlobal(global_pos)
+        self.set_zoom(zoom_factor)
+        # Let the scroll range catch up with the new page size first
+        self.scroll_area.widget().updateGeometry()
+        QApplication.sendPostedEvents(self.scroll_area, QEvent.LayoutRequest)
+        self.scroll_area.horizontalScrollBar().setValue(round(page_pos.x() * self.zoom_factor - view_pos.x()))
+        self.scroll_area.verticalScrollBar().setValue(round(page_pos.y() * self.zoom_factor - view_pos.y()))
+
     def mouse_press_event(self, event):
         """Handle mouse press on PDF"""
         if event.button() == Qt.LeftButton and self.pixmap:
