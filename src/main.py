@@ -21,6 +21,7 @@ configure_stdio()
 set_windows_app_id()
 
 from ui.splash_screen import SplashScreen
+from ui.theme import ThemeWatcher
 
 
 def get_dpi_scale_factor(app: QApplication) -> float:
@@ -62,8 +63,9 @@ class AcousticAnalysisApp(QApplication):
         # Calculate and store DPI scale factor
         AcousticAnalysisApp.dpi_scale = get_dpi_scale_factor(self)
 
-        # Set application style
+        # Fusion honors the system light/dark palette on every platform
         self.setStyle(QStyleFactory.create('Fusion'))
+        self.theme_watcher = ThemeWatcher(self)
 
         # Initialize main window
         self.splash_screen = None

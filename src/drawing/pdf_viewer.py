@@ -55,8 +55,8 @@ class PDFViewer(QWidget):
         # PDF display label
         self.pdf_label = QLabel()
         self.pdf_label.setAlignment(Qt.AlignCenter)
-        # Dark-friendly canvas border; keep PDF rendering neutral
-        self.pdf_label.setStyleSheet("border: 1px solid #3a3a3a; background-color: #1e1e1e;")
+        # palette() colors follow the system light/dark theme
+        self.pdf_label.setStyleSheet("border: 1px solid palette(mid); background-color: palette(dark);")
         self.pdf_label.mousePressEvent = self.mouse_press_event
         self.pdf_label.mouseMoveEvent = self.mouse_move_event
         self.pdf_label.mouseReleaseEvent = self.mouse_release_event
@@ -67,7 +67,7 @@ class PDFViewer(QWidget):
         
         # Status bar
         self.status_label = QLabel("No PDF loaded")
-        self.status_label.setStyleSheet("color: #7f8c8d; font-size: 10px; margin: 5px;")
+        self.status_label.setStyleSheet("color: palette(placeholder-text); font-size: 10px; margin: 5px;")
         layout.addWidget(self.status_label)
         
         self.setLayout(layout)
@@ -75,8 +75,11 @@ class PDFViewer(QWidget):
     def create_toolbar(self):
         """Create the PDF viewer toolbar"""
         toolbar = QWidget()
-        # Dark mode toolbar background
-        toolbar.setStyleSheet("background-color: #2a2a2a; padding: 5px; border: 1px solid #3a3a3a;")
+        # Scoped to the bar itself so buttons, slider and combo keep the native look
+        toolbar.setObjectName("pdfToolbar")
+        toolbar.setAttribute(Qt.WA_StyledBackground, True)
+        toolbar.setStyleSheet(
+            "QWidget#pdfToolbar { background-color: palette(window); border: 1px solid palette(mid); }")
         layout = QHBoxLayout()
         
         # Page navigation
@@ -89,11 +92,9 @@ class PDFViewer(QWidget):
         self.next_btn.setEnabled(False)
         
         self.page_label = QLabel("Page: 0/0")
-        self.page_label.setStyleSheet("color: #e0e0e0;")
         
         # Zoom controls
         zoom_label = QLabel("Zoom:")
-        zoom_label.setStyleSheet("color: #e0e0e0;")
         self.zoom_slider = QSlider(Qt.Horizontal)
         self.zoom_slider.setRange(25, 400)  # 25% to 400%
         self.zoom_slider.setValue(100)

@@ -35,6 +35,14 @@ from help import HelpMixin
 from utils.settings_manager import get_settings_manager
 
 
+# Mid-tone status text colors, readable on both light and dark list backgrounds
+STATUS_GOOD = QColor("#2a8a45")
+STATUS_MARGINAL = QColor("#9a7400")
+STATUS_BAD = QColor("#d64545")
+STATUS_PARTIAL = QColor("#2f7fcf")
+STATUS_NONE = QColor("#808080")
+
+
 class ProjectDashboard(HelpMixin, QMainWindow):
     """Main project dashboard window"""
     
@@ -204,14 +212,14 @@ class ProjectDashboard(HelpMixin, QMainWindow):
             title_label.setFont(QFont("Arial", 13, QFont.Bold))
         except Exception:
             pass
-        title_label.setStyleSheet("color: #ffffff; margin: 0px;")
+        title_label.setStyleSheet("margin: 0px;")
         
         # Only show description if it exists and isn't a placeholder
         desc_text = (self.project.description or "").strip()
         show_desc = bool(desc_text and desc_text.lower() != "no description")
         if show_desc:
             description_label = QLabel(desc_text)
-            description_label.setStyleSheet("color: #cfcfcf; margin: 0px;")
+            description_label.setStyleSheet("color: palette(placeholder-text); margin: 0px;")
             try:
                 description_label.setWordWrap(False)
             except Exception:
@@ -227,7 +235,7 @@ class ProjectDashboard(HelpMixin, QMainWindow):
         info_row.addWidget(title_label)
         if show_desc:
             sep = QLabel("—")
-            sep.setStyleSheet("color: #9a9a9a;")
+            sep.setStyleSheet("color: palette(placeholder-text);")
             info_row.addWidget(sep)
             info_row.addWidget(description_label)
         
@@ -243,19 +251,19 @@ class ProjectDashboard(HelpMixin, QMainWindow):
             pass
         layout.addWidget(header_widget)
         
-    def apply_dark_list_style(self, list_widget: QListWidget) -> None:
-        """Apply consistent dark mode styling to list widgets."""
+    def apply_list_style(self, list_widget: QListWidget) -> None:
+        """Apply consistent styling to list widgets, following the system theme."""
         list_widget.setStyleSheet(
             """
             QListWidget {
-                background-color: #1e1e1e;
-                color: #e0e0e0;
-                border: 1px solid #3a3a3a;
+                background-color: palette(base);
+                color: palette(text);
+                border: 1px solid palette(mid);
             }
             QListWidget::item { padding: 2px 6px; }
             QListWidget::item:selected {
-                background-color: #2d6cdf;
-                color: #ffffff;
+                background-color: palette(highlight);
+                color: palette(highlighted-text);
             }
             """
         )
@@ -340,7 +348,7 @@ class ProjectDashboard(HelpMixin, QMainWindow):
         
         # Drawing sets list with phase indicators
         self.drawing_sets_list = QListWidget()
-        self.apply_dark_list_style(self.drawing_sets_list)
+        self.apply_list_style(self.drawing_sets_list)
         try:
             self.drawing_sets_list.itemDoubleClicked.connect(self.manage_drawing_sets)
         except Exception:
@@ -380,7 +388,7 @@ class ProjectDashboard(HelpMixin, QMainWindow):
         
         # Drawings list
         self.drawings_list = QListWidget()
-        self.apply_dark_list_style(self.drawings_list)
+        self.apply_list_style(self.drawings_list)
         self.drawings_list.itemDoubleClicked.connect(self.open_selected_drawing)
         # Keep the embedded preview synchronized with selection
         try:
@@ -418,7 +426,7 @@ class ProjectDashboard(HelpMixin, QMainWindow):
         
         # Spaces list
         self.spaces_list = QListWidget()
-        self.apply_dark_list_style(self.spaces_list)
+        self.apply_list_style(self.spaces_list)
         # Enable double-click to edit space properties
         self.spaces_list.itemDoubleClicked.connect(self.edit_space)
         # Update HVAC pathing table on selection change
@@ -461,7 +469,7 @@ class ProjectDashboard(HelpMixin, QMainWindow):
         
         # HVAC paths list
         self.hvac_list = QListWidget()
-        self.apply_dark_list_style(self.hvac_list)
+        self.apply_list_style(self.hvac_list)
         self.hvac_list.itemDoubleClicked.connect(self.edit_hvac_path)
         # Single-click selection focuses path on embedded panel
         try:
@@ -585,7 +593,7 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 item = QListWidgetItem(item_text)
                 item.setData(Qt.UserRole, drawing_set.id)
                 if drawing_set.is_active:
-                    item.setForeground(QColor(144, 238, 144))
+                    item.setForeground(STATUS_GOOD)
                 self.drawing_sets_list.addItem(item)
             session.close()
         except Exception as e:
@@ -705,21 +713,21 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 if noise_tooltip:
                     item.setToolTip(noise_tooltip)
                 
-                # Dark theme friendly color coding using foreground (avoid light backgrounds)
+                # Color-code the text; the background follows the system theme
                 if space.calculated_rt60 and nc_rating is not None:
                     # Both calculated - color text based on noise level
                     if nc_rating <= 35:
-                        item.setForeground(QColor(144, 238, 144))  # Light green text
+                        item.setForeground(STATUS_GOOD)
                     elif nc_rating <= 45:
-                        item.setForeground(QColor(255, 215, 0))    # Gold text
+                        item.setForeground(STATUS_MARGINAL)
                     else:
-                        item.setForeground(QColor(255, 99, 99))    # Soft red text
+                        item.setForeground(STATUS_BAD)
                 elif space.calculated_rt60:
                     # Only RT60 calculated
-                    item.setForeground(QColor(113, 183, 255))      # Light blue text
+                    item.setForeground(STATUS_PARTIAL)
                 else:
                     # Nothing calculated
-                    item.setForeground(QColor(160, 160, 160))      # Gray text
+                    item.setForeground(STATUS_NONE)
                 
                 return item
             
@@ -732,7 +740,6 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 header_item = QListWidgetItem(header_text)
                 header_item.setFlags(Qt.ItemIsEnabled)  # Not selectable
                 header_item.setFont(QFont("Arial", 10, QFont.Bold))
-                header_item.setBackground(QColor("#2a2a2a"))
                 header_item.setData(Qt.UserRole, None)  # No space ID
                 self.spaces_list.addItem(header_item)
                 
@@ -746,7 +753,6 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 header_item = QListWidgetItem("📁 No Drawing Set")
                 header_item.setFlags(Qt.ItemIsEnabled)  # Not selectable
                 header_item.setFont(QFont("Arial", 10, QFont.Bold))
-                header_item.setBackground(QColor("#2a2a2a"))
                 header_item.setData(Qt.UserRole, None)
                 self.spaces_list.addItem(header_item)
                 
@@ -806,7 +812,6 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 header_item = QListWidgetItem(header_text)
                 header_item.setFlags(Qt.ItemIsEnabled)  # Not selectable
                 header_item.setFont(QFont("Arial", 10, QFont.Bold))
-                header_item.setBackground(QColor("#2a2a2a"))
                 header_item.setData(Qt.UserRole, None)  # No path ID
                 self.hvac_list.addItem(header_item)
                 
@@ -822,7 +827,6 @@ class ProjectDashboard(HelpMixin, QMainWindow):
                 header_item = QListWidgetItem("📁 No Drawing Set")
                 header_item.setFlags(Qt.ItemIsEnabled)  # Not selectable
                 header_item.setFont(QFont("Arial", 10, QFont.Bold))
-                header_item.setBackground(QColor("#2a2a2a"))
                 header_item.setData(Qt.UserRole, None)
                 self.hvac_list.addItem(header_item)
                 

@@ -6,10 +6,12 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTextBrowser, QFrame, QScrollArea, QSizePolicy, QSplitter
 )
-from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property
-from PySide6.QtGui import QFont, QIcon
+from PySide6.QtCore import Qt, QEvent, Signal, QPropertyAnimation, QEasingCurve, Property
+from PySide6.QtGui import QColor, QFont, QIcon, QGuiApplication, QPalette
 
 from .help_manager import HelpManager
+
+CONTROL_PLACEHOLDER = "<p class='muted'>Hover over a control for help</p>"
 
 
 class HelpPanelWidget(QWidget):
@@ -20,7 +22,7 @@ class HelpPanelWidget(QWidget):
     - Collapsible with smooth animation
     - Two sections: Page Overview and Control Info
     - Updates dynamically based on hover events
-    - Styled for dark mode
+    - Follows the system light/dark theme
     """
     
     # Signals
@@ -35,6 +37,10 @@ class HelpPanelWidget(QWidget):
         
         self._is_expanded = True
         self._help_manager = HelpManager()
+        # Unstyled HTML now shown, kept to re-render when the theme changes
+        self._overview_html = ""
+        self._html_style = None
+        self._control_html = CONTROL_PLACEHOLDER
         
         self.init_ui()
         self.setup_connections()
@@ -83,7 +89,6 @@ class HelpPanelWidget(QWidget):
         
         overview_header = QLabel("Overview")
         overview_header.setFont(QFont("Arial", 10, QFont.Bold))
-        overview_header.setStyleSheet("color: #9cdcfe;")
         overview_layout.addWidget(overview_header)
         
         self.overview_browser = QTextBrowser()
@@ -102,13 +107,11 @@ class HelpPanelWidget(QWidget):
         
         self.control_header = QLabel("Control Info")
         self.control_header.setFont(QFont("Arial", 10, QFont.Bold))
-        self.control_header.setStyleSheet("color: #9cdcfe;")
         control_layout.addWidget(self.control_header)
         
         self.control_browser = QTextBrowser()
         self.control_browser.setOpenExternalLinks(True)
         self.control_browser.setMinimumHeight(80)
-        self.control_browser.setHtml("<p style='color: #808080;'>Hover over a control for help</p>")
         control_layout.addWidget(self.control_browser)
         
         control_container.setLayout(control_layout)
@@ -132,85 +135,100 @@ class HelpPanelWidget(QWidget):
         self._help_manager.control_help_changed.connect(self._on_control_help_changed)
         
     def apply_styles(self):
-        """Apply dark mode styling."""
+        """Style the panel from the palette, so it follows the system theme."""
+        # palette() re-resolves by itself when the theme changes
         self.setStyleSheet("""
-            HelpPanelWidget {
-                background-color: #252526;
-                border-left: 1px solid #3c3c3c;
-            }
-            
+            HelpPanelWidget { border-left: 1px solid palette(mid); }
+
             QPushButton {
-                background-color: #2d2d30;
-                color: #ffffff;
+                background-color: palette(button);
+                color: palette(button-text);
                 border: none;
                 font-size: 16px;
                 font-weight: bold;
             }
-            
-            QPushButton:hover {
-                background-color: #3e3e42;
-            }
-            
+            QPushButton:hover { background-color: palette(midlight); }
             QPushButton:pressed {
-                background-color: #094771;
+                background-color: palette(highlight);
+                color: palette(highlighted-text);
             }
-            
+
             QTextBrowser {
-                background-color: #1e1e1e;
-                color: #d4d4d4;
-                border: 1px solid #3c3c3c;
+                background-color: palette(base);
+                color: palette(text);
+                border: 1px solid palette(mid);
                 border-radius: 4px;
                 padding: 8px;
             }
-            
-            QLabel {
-                color: #ffffff;
-            }
-            
+
             QSplitter::handle {
-                background-color: #3c3c3c;
+                background-color: palette(mid);
                 height: 2px;
             }
         """)
-        
-        # Text browser styling for rendered HTML
-        html_style = """
-            body {
+        self._html_style = self._build_html_style()
+        self._set_overview_html(self._overview_html)
+        self._set_control_html(self._control_html)
+
+    def _build_html_style(self) -> str:
+        """CSS for the rendered help HTML, which cannot use palette() itself."""
+        pal = QGuiApplication.palette()
+        text = pal.color(QPalette.Text).name()
+        link = pal.color(QPalette.Link).name()
+        border = pal.color(QPalette.Mid).name()
+        shade = pal.color(QPalette.AlternateBase).name()
+        # Rich text ignores alpha, which is what dims PlaceholderText
+        t, b = pal.color(QPalette.Text), pal.color(QPalette.Base)
+        muted = QColor((t.red() + b.red()) // 2, (t.green() + b.green()) // 2,
+                       (t.blue() + b.blue()) // 2).name()
+        return f"""
+            body {{
                 font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
                 font-size: 13px;
                 line-height: 1.5;
-                color: #d4d4d4;
-            }
-            h1 { color: #4ec9b0; font-size: 16px; margin: 0 0 8px 0; }
-            h2 { color: #9cdcfe; font-size: 14px; margin: 12px 0 6px 0; }
-            h3 { color: #dcdcaa; font-size: 13px; margin: 10px 0 4px 0; }
-            p { margin: 6px 0; }
-            code { 
-                background-color: #2d2d30; 
-                padding: 2px 4px; 
+                color: {text};
+            }}
+            h1 {{ font-size: 16px; margin: 0 0 8px 0; }}
+            h2 {{ font-size: 14px; margin: 12px 0 6px 0; }}
+            h3 {{ font-size: 13px; margin: 10px 0 4px 0; }}
+            p {{ margin: 6px 0; }}
+            .muted {{ color: {muted}; }}
+            code {{
+                background-color: {shade};
+                padding: 2px 4px;
                 border-radius: 3px;
                 font-family: 'Consolas', 'Monaco', monospace;
-            }
-            pre {
-                background-color: #2d2d30;
+            }}
+            pre {{
+                background-color: {shade};
                 padding: 8px;
                 border-radius: 4px;
                 overflow-x: auto;
-            }
-            ul, ol { margin: 6px 0; padding-left: 20px; }
-            li { margin: 2px 0; }
-            a { color: #3794ff; }
-            table { border-collapse: collapse; width: 100%; }
-            th, td { 
-                border: 1px solid #3c3c3c; 
-                padding: 4px 8px; 
+            }}
+            ul, ol {{ margin: 6px 0; padding-left: 20px; }}
+            li {{ margin: 2px 0; }}
+            a {{ color: {link}; }}
+            table {{ border-collapse: collapse; width: 100%; }}
+            th, td {{
+                border: 1px solid {border};
+                padding: 4px 8px;
                 text-align: left;
-            }
-            th { background-color: #2d2d30; }
+            }}
+            th {{ background-color: {shade}; }}
         """
-        
-        self._html_style = html_style
-        
+
+    def changeEvent(self, event):
+        """Re-render the help text when the system switches light/dark."""
+        super().changeEvent(event)
+        # Qt can send this before __init__ has finished
+        if event.type() != QEvent.PaletteChange or not getattr(self, "_html_style", None):
+            return
+        html_style = self._build_html_style()
+        if html_style != self._html_style:
+            self._html_style = html_style
+            self._set_overview_html(self._overview_html)
+            self._set_control_html(self._control_html)
+
     def set_context(self, context_id: str) -> None:
         """
         Set the help context.
@@ -236,21 +254,20 @@ class HelpPanelWidget(QWidget):
             
     def _set_overview_html(self, html: str) -> None:
         """Set the overview browser content with styling."""
+        self._overview_html = html
         styled_html = f"<style>{self._html_style}</style>{html}"
         self.overview_browser.setHtml(styled_html)
         
     def _set_control_html(self, html: str) -> None:
         """Set the control browser content with styling."""
+        self._control_html = html
         styled_html = f"<style>{self._html_style}</style>{html}"
         self.control_browser.setHtml(styled_html)
         
     def _clear_control_help(self) -> None:
         """Clear the control help section."""
         self.control_header.setText("Control Info")
-        self.control_browser.setHtml(
-            f"<style>{self._html_style}</style>"
-            "<p style='color: #808080;'>Hover over a control for help</p>"
-        )
+        self._set_control_html(CONTROL_PLACEHOLDER)
         
     def toggle_panel(self) -> None:
         """Toggle the panel expansion state."""
