@@ -40,6 +40,6 @@ These keep the focus on duct runs and are not started.
 2. **Riser duct properties.** Copy size and lining from the duct that feeds the riser, and offer elbows at the top and bottom. A riser is currently straight 12x8 duct until edited.
 3. **DOAS and RTU as component types.** Default airflows exist for both, but neither is in the component list.
 4. **Vertical adjacency by elevation.** The engine compares a page with every other labeled page of the drawing. With elevations it can compare only the floors directly above and below.
-5. **Wall types.** Record a wall type for each partition while outlining rooms.
+5. **Wall types on drawings.** A wall type library (`WallType`) already exists. Let the user assign its types to the walls of a room on the drawing.
 6. **Automated adjacency.** Depends on 4 and 5.
 7. **Theme leftovers.** The Path Analysis panel and about 25 dialogs still use fixed colors.
