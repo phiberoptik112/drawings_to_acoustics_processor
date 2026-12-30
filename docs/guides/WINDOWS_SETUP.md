@@ -69,6 +69,10 @@ On machines where OneDrive manages the Documents folder, this is the local
 under OneDrive in File Explorer. That is intentional: syncing a live SQLite
 database through OneDrive can corrupt it.
 
+If an earlier version already created a database in
+`C:\Users\<you>\Library\Application Support\AcousticAnalysis\`, the app keeps
+using that one. Database Settings on the start screen shows the file in use.
+
 ## Troubleshooting
 
 | Problem | Fix |
