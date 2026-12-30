@@ -318,31 +318,14 @@ class TestElementIdGeneration:
         
         with patch.object(DrawingOverlay, '__init__', lambda x, y=None: None):
             self.overlay = DrawingOverlay()
-        
-        self.overlay._element_id_counter = 0
-    
+
     def test_element_id_generation_is_unique(self):
-        """Test that generated element IDs are unique."""
-        def _generate_element_id():
-            self.overlay._element_id_counter += 1
-            return f"elem_{self.overlay._element_id_counter}"
-        
-        ids = [_generate_element_id() for _ in range(100)]
-        
-        # All IDs should be unique
+        """Ids are saved with elements, so they must differ between sessions too."""
+        from drawing.drawing_overlay import DrawingOverlay
+        with patch.object(DrawingOverlay, '__init__', lambda x, y=None: None):
+            later_session = DrawingOverlay()
+        ids = [o._generate_element_id() for o in (self.overlay, later_session) for _ in range(100)]
         assert len(ids) == len(set(ids))
-    
-    def test_element_id_format(self):
-        """Test the format of generated element IDs."""
-        def _generate_element_id():
-            self.overlay._element_id_counter += 1
-            return f"elem_{self.overlay._element_id_counter}"
-        
-        id1 = _generate_element_id()
-        id2 = _generate_element_id()
-        
-        assert id1 == "elem_1"
-        assert id2 == "elem_2"
 
 
 if __name__ == '__main__':

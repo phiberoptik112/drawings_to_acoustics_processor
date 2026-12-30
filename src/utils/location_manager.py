@@ -82,7 +82,7 @@ class LocationManager:
                 return None
 
             # Try to get center point from path components
-            center_x, center_y, bbox = LocationManager._calculate_path_bounds(path)
+            center_x, center_y, bbox = LocationManager._calculate_path_bounds(path, drawing_id, page_number)
 
             # Check if location already exists
             existing = (
@@ -90,7 +90,8 @@ class LocationManager:
                 .filter(
                     DrawingLocation.location_type == LocationType.HVAC_PATH,
                     DrawingLocation.element_id == path_id,
-                    DrawingLocation.drawing_id == drawing_id
+                    DrawingLocation.drawing_id == drawing_id,
+                    DrawingLocation.page_number == page_number
                 )
                 .first()
             )
@@ -247,8 +248,16 @@ class LocationManager:
                     page = segment.to_component.page_number or 1
                     drawing_pages.add((segment.to_component.drawing_id, page))
 
+            # Drop bookmarks of pages the path no longer touches
+            for old in session.query(DrawingLocation).filter(
+                    DrawingLocation.location_type == LocationType.HVAC_PATH,
+                    DrawingLocation.element_id == path_id):
+                if (old.drawing_id, old.page_number or 1) not in drawing_pages:
+                    session.delete(old)
+            session.commit()
+
             locations = []
-            for drawing_id, page_number in drawing_pages:
+            for drawing_id, page_number in sorted(drawing_pages):
                 loc = LocationManager.create_or_update_hvac_path_location(
                     path_id=path_id,
                     drawing_id=drawing_id,
@@ -284,8 +293,8 @@ class LocationManager:
         return center_x, center_y, bbox
 
     @staticmethod
-    def _calculate_path_bounds(path):
-        """Calculate center point and bounding box for an HVAC path"""
+    def _calculate_path_bounds(path, drawing_id, page_number):
+        """Calculate center point and bounding box for the part of an HVAC path on one page"""
         if not path.segments:
             return None, None, None
 
@@ -294,12 +303,11 @@ class LocationManager:
         y_coords = []
 
         for segment in path.segments:
-            if segment.from_component:
-                x_coords.append(segment.from_component.x_position)
-                y_coords.append(segment.from_component.y_position)
-            if segment.to_component:
-                x_coords.append(segment.to_component.x_position)
-                y_coords.append(segment.to_component.y_position)
+            for comp in (segment.from_component, segment.to_component):
+                if (comp and comp.drawing_id == drawing_id
+                        and (comp.page_number or 1) == page_number):
+                    x_coords.append(comp.x_position)
+                    y_coords.append(comp.y_position)
 
         if not x_coords or not y_coords:
             return None, None, None

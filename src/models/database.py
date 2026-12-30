@@ -155,7 +155,7 @@ def initialize_database(db_path=None):
 	)
 	
 	# Import all models to ensure they're registered
-	from . import project, drawing, space, hvac, rt60_models, mechanical, drawing_sets, partition, radiated_noise
+	from . import project, drawing, route_link, space, hvac, rt60_models, mechanical, drawing_sets, partition, radiated_noise
 
 	# Create all tables
 	Base.metadata.create_all(bind=engine)
@@ -244,6 +244,13 @@ def initialize_database(db_path=None):
 	try:
 		from .migrate_radiated_noise_schema import ensure_radiated_noise_schema
 		run_migration("Radiated noise schema", ensure_radiated_noise_schema)
+	except ImportError:
+		pass
+
+	# Floor elevations and duct risers between pages
+	try:
+		from .migrate_floor_routes import ensure_floor_route_schema
+		run_migration("Floor and riser schema", ensure_floor_route_schema)
 	except ImportError:
 		pass
 

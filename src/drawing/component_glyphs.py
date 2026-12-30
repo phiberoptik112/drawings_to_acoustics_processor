@@ -9,6 +9,7 @@ Glyph shape is chosen by category:
     inline   -> diamond       (VAV, silencer, damper, coil)
     terminal -> circle with x (diffuser, grille)
     fitting  -> L / T / +     (elbows, branches, junctions)
+    riser    -> square with a double arrow (duct continues on another page)
     other    -> plain circle
 """
 
@@ -31,6 +32,7 @@ COMPONENT_CATEGORIES = {
     'branch_takeoff_90': 'fitting',
     'junction_t': 'fitting',
     'junction_x': 'fitting',
+    'riser': 'riser',
 }
 
 COMPONENT_COLORS = {
@@ -48,6 +50,7 @@ COMPONENT_COLORS = {
     'branch_takeoff_90': (66, 99, 235),
     'junction_t': (66, 99, 235),
     'junction_x': (66, 99, 235),
+    'riser': (0, 137, 123),
 }
 
 COMPONENT_SHORT_LABELS = {
@@ -65,6 +68,7 @@ COMPONENT_SHORT_LABELS = {
     'branch_takeoff_90': 'TKO',
     'junction_t': 'TEE',
     'junction_x': 'X',
+    'riser': 'RISER',
 }
 
 _DEFAULT_COLOR = (150, 150, 150)
@@ -135,6 +139,15 @@ def draw_component_glyph(painter, x, y, comp_type, *, radius=9, outline=None,
             d = int(r * 0.6)
             painter.drawLine(x - d, y - d, x + d, y + d)
             painter.drawLine(x - d, y + d, x + d, y - d)
+        elif category == 'riser':
+            painter.drawRect(QRect(x - r, y - r, 2 * r, 2 * r))
+            painter.setPen(QPen(QColor(255, 255, 255, alpha), 2))
+            d = max(2, r - 3)
+            head = max(2, d // 2)
+            painter.drawLine(x, y - d, x, y + d)
+            for tip, back in ((y - d, y - d + head), (y + d, y + d - head)):
+                painter.drawLine(x, tip, x - head, back)
+                painter.drawLine(x, tip, x + head, back)
         elif category == 'fitting':
             # Faint backing disc keeps thin fittings clickable/visible on busy plans
             backing = QColor(fill)

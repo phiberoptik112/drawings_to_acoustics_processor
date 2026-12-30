@@ -146,7 +146,8 @@ DEFAULT_COMPONENT_NOISE_LEVELS = {
     'diffuser': 35.0, # Diffuser
     'grille': 30.0,   # Return grille
     'damper': 25.0,   # Damper
-    'silencer': 20.0  # Silencer
+    'silencer': 20.0, # Silencer
+    'riser': 0.0,     # Duct continuing on another page - makes no noise itself
 }
 
 # =============================================================================

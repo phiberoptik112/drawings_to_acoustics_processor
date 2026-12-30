@@ -2,6 +2,7 @@ import logging
 import math
 import os
 from typing import Union, Optional
+from uuid import uuid4
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt, QPoint, Signal, QRect, QTimer
 from PySide6.QtGui import QPainter, QPen, QBrush, QColor, QFont
@@ -125,16 +126,13 @@ class DrawingOverlay(QWidget):
         self._silencer_recalc_timer = None                     # QTimer for 150ms debounce
         self._silencer_is_elbow_type = False                   # True if elbow silencer
 
-        # Element ID counter for unique identification
-        self._element_id_counter: int = 0
-        
         # Connect signals
         self.tool_manager.element_created.connect(self.handle_element_created)
     
     def _generate_element_id(self) -> str:
         """Generate a unique element ID for components and segments."""
-        self._element_id_counter += 1
-        return f"elem_{self._element_id_counter}"
+        # Saved with the element, so it must not repeat in a later session
+        return f"elem_{uuid4().hex[:12]}"
         
     def set_scale_manager(self, scale_manager):
         self.scale_manager = scale_manager

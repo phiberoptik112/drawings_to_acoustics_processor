@@ -13,11 +13,11 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                              QListWidget, QListWidgetItem, QMessageBox, QFileDialog, QSplitter,
                              QFrame, QSpinBox, QDialog, QCheckBox, QMenu, QToolButton)
 from PySide6.QtCore import Qt, QSize, Signal, QTimer
-from PySide6.QtGui import QIcon, QFont, QAction, QActionGroup, QPainter, QPixmap
+from PySide6.QtGui import QIcon, QFont, QAction, QActionGroup, QDoubleValidator, QPainter, QPixmap
 
 from models import get_session, Drawing, Project, Space, RoomBoundary, DrawingElementManager
 from drawing import PDFViewer, DrawingOverlay, ScaleManager, ToolType
-from drawing.component_glyphs import draw_component_glyph
+from drawing.component_glyphs import component_category, draw_component_glyph
 from ui.dialogs.scale_dialog import ScaleDialog
 from ui.dialogs.room_properties import RoomPropertiesDialog
 from ui.dialogs.hvac_path_dialog import HVACPathDialog
@@ -31,6 +31,9 @@ from help import HelpMixin
 from utils.settings_manager import get_settings_manager
 from ui.widgets.path_analysis_panel import PathAnalysisPanel
 from ui.widgets.drawing_spaces_panel import DrawingSpacesPanel
+from ui.riser_mixin import RISER_TOOL, RiserMixin
+from utils import floors
+from utils.duct_routes import connected_route, join_segments
 
 
 # Not a ToolType: the marker is one picked point, handled by this window
@@ -49,12 +52,13 @@ TOOL_DISPLAY = {
     ToolType.SEGMENT: ("Duct",
                        "Press on a component and drag to another \u00b7 green = will connect, red = loose end \u00b7 C places equipment",
                        "#2E7D32"),
+    RISER_TOOL: ("Riser", "Click where the duct leaves this page \u00b7 Esc cancels", "#00695C"),
     ToolType.MEASURE: ("Measure", "Drag between two points", "#AD1457"),
     NOISE_SOURCE_TOOL: ("Noise Source", "Click once to place a noise source marker \u00b7 Esc cancels", "#6A1B9A"),
 }
 
 
-class DrawingInterface(HelpMixin, QMainWindow):
+class DrawingInterface(RiserMixin, HelpMixin, QMainWindow):
     """Drawing interface for PDF viewing and drawing tools"""
     
     # Signals
@@ -301,6 +305,9 @@ class DrawingInterface(HelpMixin, QMainWindow):
         comp_button.setPopupMode(QToolButton.MenuButtonPopup)
         seg_action = add_tool(ToolType.SEGMENT, '━ Duct', 'D',
                               "Draw a duct run: drag from one component to another")
+        self._riser_action = add_tool(
+            RISER_TOOL, '↕ Riser', 'F',
+            "Continue a duct route on another page or floor", slot=self.start_riser)
         toolbar.addSeparator()
 
         rect_action = add_tool(ToolType.RECTANGLE, '🔲 Room', 'R',
@@ -543,6 +550,10 @@ class DrawingInterface(HelpMixin, QMainWindow):
         self.floor_label_display.setToolTip("Click to assign floor level for this page")
         self.floor_label_display.clicked.connect(self.assign_floor_label)
         banner_layout.addWidget(self.floor_label_display)
+        self.floors_btn = QPushButton("All floors…")
+        self.floors_btn.setToolTip("See which floor each page shows, set elevations and jump between pages")
+        self.floors_btn.clicked.connect(self.show_floors)
+        banner_layout.addWidget(self.floors_btn)
         banner_layout.addStretch()
         self.floor_label_banner.setLayout(banner_layout)
         self.floor_label_banner.setStyleSheet("background-color: #fff9c4; border-bottom: 1px solid #f9a825;")
@@ -1080,6 +1091,11 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Re-register HVAC paths for the new page
         # This ensures path-linked elements are loaded after page change
         self._register_hvac_paths_for_current_page()
+        # Ducts saved before joining a path may end on a path's component,
+        # which has only just been loaded
+        join_segments([s for s in self.drawing_overlay.segments if not s.get('hvac_path_id')],
+                      self.drawing_overlay.components)
+        self.label_risers()
         
         # Update status bar
         self.status_bar.showMessage(f"Page {self.current_page_number} - Loaded page-specific elements", 3000)
@@ -1102,7 +1118,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
             ).first()
             session.close()
             if dp and dp.floor_label:
-                self.floor_label_display.setText(dp.floor_label)
+                elevation = "" if dp.floor_elevation_ft is None else f" · {dp.floor_elevation_ft:g} ft"
+                self.floor_label_display.setText(dp.floor_label + elevation)
                 self.floor_label_banner.setStyleSheet("background-color: #e8f5e9; border-bottom: 1px solid #66bb6a;")
             else:
                 self.floor_label_display.setText("No floor assigned")
@@ -1130,6 +1147,12 @@ class DrawingInterface(HelpMixin, QMainWindow):
         label_edit = QLineEdit(dp.floor_label if dp else "")
         label_edit.setPlaceholderText("e.g. Level 1, Basement, Roof")
         form.addRow("Floor Label:", label_edit)
+
+        elevation = dp.floor_elevation_ft if dp else None
+        elevation_edit = QLineEdit("" if elevation is None else f"{elevation:g}")
+        elevation_edit.setValidator(QDoubleValidator())
+        elevation_edit.setPlaceholderText("Optional. Sets riser lengths between floors")
+        form.addRow("Elevation (ft):", elevation_edit)
 
         typical_cb = QCheckBox("This page represents a typical floor")
         typical_cb.setChecked(dp.is_typical if dp else False)
@@ -1163,12 +1186,15 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 )
                 session.add(dp)
 
-            dp.floor_label = floor_label
             dp.is_typical = is_typical
             dp.typical_for_floors = typical_for
+            changed = floors.set_page_floor(
+                session, self.drawing.id, self.current_page_number, floor_label,
+                float(elevation_edit.text()) if elevation_edit.hasAcceptableInput() else None)
             session.commit()
             session.close()
-            self.update_floor_label_display()
+            self._recalculate_paths(changed)
+            self._refresh_open_drawings()
         else:
             session.close()
 
@@ -2279,6 +2305,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
         elif element_type in ['component', 'segment']:
             create_path_action = menu.addAction("🔀 Create HVAC Path")
             create_path_action.triggered.connect(lambda: self.create_path_from_element(element_data))
+            if element_data.get('route_link_id'):
+                menu.addAction("↕ Riser length and other end…", lambda: self.edit_riser(element_data))
         
         menu.addSeparator()
         delete_action = menu.addAction("🗑️ Delete Element")
@@ -2316,294 +2344,66 @@ class DrawingInterface(HelpMixin, QMainWindow):
             
     def create_path_from_component(self, component_data):
         """Create HVAC path starting from a selected component"""
-        try:
-            # Get all components and segments from drawing
-            overlay_data = self.drawing_overlay.get_elements_data() if self.drawing_overlay else {}
-            components = overlay_data.get('components', [])
-            segments = overlay_data.get('segments', [])
-            
-            if len(components) < 2:
-                QMessageBox.information(self, "Create HVAC Path", 
-                                       "Need at least 2 HVAC components to create a path.\n"
-                                       "Use the Component tool to place more HVAC equipment.")
-                return
-            
-            # Find connected components through segments
-            connected_components = self.find_connected_components(component_data, components, segments)
-            
-            if len(connected_components) < 2:
-                QMessageBox.information(self, "Create HVAC Path",
-                                       "Selected component is not connected to other components.\n"
-                                       "Use the Segment tool to connect HVAC components.")
-                return
-            
-            # Create path from connected components
-            self.create_hvac_path_from_components(connected_components, segments)
-            
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to create HVAC path from component:\n{str(e)}")
-    
+        self._create_path_connected_to(component_data)
+
     def create_path_from_segment(self, segment_data):
         """Create HVAC path from a selected segment"""
-        try:
-            # Get all components and segments from drawing
-            overlay_data = self.drawing_overlay.get_elements_data() if self.drawing_overlay else {}
-            components = overlay_data.get('components', [])
-            segments = overlay_data.get('segments', [])
-            
-            if len(components) < 2:
-                QMessageBox.information(self, "Create HVAC Path", 
-                                       "Need at least 2 HVAC components to create a path.\n"
-                                       "Use the Component tool to place HVAC equipment.")
-                return
-            
-            # Find the path that includes this segment
-            path_components = self.find_path_from_segment(segment_data, components, segments)
-            
-            if len(path_components) < 2:
-                QMessageBox.information(self, "Create HVAC Path",
-                                       "Selected segment is not part of a complete path.\n"
-                                       "Ensure components are properly connected.")
-                return
-            
-            # Create path from found components
-            self.create_hvac_path_from_components(path_components, segments)
-            
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to create HVAC path from segment:\n{str(e)}")
-    
-    def find_connected_components(self, start_component, all_components, all_segments):
-        """Find all components connected to the start component through segments"""
-        logger.debug("DEBUG: Finding connected components for %s", start_component.get('component_type', 'unknown'))
-        logger.debug("DEBUG: Total segments: %s", len(all_segments))
-        
-        connected = [start_component]
-        visited_ids = set()
-        to_visit = [start_component]
-        
-        # Get unique identifier for component (use position as fallback)
-        def get_component_id(comp):
-            return comp.get('id', f"{comp.get('x', 0)}_{comp.get('y', 0)}")
-        
-        while to_visit:
-            current = to_visit.pop(0)
-            current_id = get_component_id(current)
-            
-            if current_id in visited_ids:
-                continue
-                
-            visited_ids.add(current_id)
-            
-            # Find segments connected to this component
-            for i, segment in enumerate(all_segments):
-                logger.debug("DEBUG: Checking segment %s: from_component=%s, to_component=%s", i, segment.get('from_component') is not None, segment.get('to_component') is not None)
-                
-                # Check if segment connects to current component
-                if (segment.get('from_component') == current or 
-                    segment.get('to_component') == current):
-                    
-                    logger.debug("DEBUG: Found connected segment %s", i)
-                    
-                    # Find the other component in this segment
-                    other_component = None
-                    if segment.get('from_component') == current:
-                        other_component = segment.get('to_component')
-                    else:
-                        other_component = segment.get('from_component')
-                    
-                    if other_component:
-                        other_id = get_component_id(other_component)
-                        if other_id not in visited_ids:
-                            logger.debug("DEBUG: Adding connected component: %s", other_component.get('component_type', 'unknown'))
-                            connected.append(other_component)
-                            to_visit.append(other_component)
-        
-        logger.debug("DEBUG: Found %s connected components", len(connected))
-        return connected
-    
-    def find_path_from_segment(self, start_segment, all_components, all_segments):
-        """Find all components in the path that includes the start segment"""
-        # Start with components connected by this segment
-        path_components = []
-        
-        from_comp = start_segment.get('from_component')
-        to_comp = start_segment.get('to_component')
-        
-        if from_comp:
-            path_components.append(from_comp)
-        if to_comp:
-            path_components.append(to_comp)
-        
-        # Get unique identifier for component (use position as fallback)
-        def get_component_id(comp):
-            return comp.get('id', f"{comp.get('x', 0)}_{comp.get('y', 0)}")
-        
-        # Get unique identifier for segment (use start/end points as fallback)
-        def get_segment_id(seg):
-            from_comp = seg.get('from_component', {})
-            to_comp = seg.get('to_component', {})
-            from_id = get_component_id(from_comp) if from_comp else 'none'
-            to_id = get_component_id(to_comp) if to_comp else 'none'
-            return f"{from_id}_{to_id}"
-        
-        # Expand the path by finding connected segments
-        visited_segment_ids = {get_segment_id(start_segment)}
-        to_visit_segments = [start_segment]
-        
-        while to_visit_segments:
-            current_segment = to_visit_segments.pop(0)
-            
-            # Find segments that connect to components in this segment
-            for segment in all_segments:
-                segment_id = get_segment_id(segment)
-                if segment_id in visited_segment_ids:
-                    continue
-                    
-                # Check if this segment connects to any component in our path
-                segment_from = segment.get('from_component')
-                segment_to = segment.get('to_component')
-                
-                # Check if any component in this segment is in our path
-                path_component_ids = {get_component_id(comp) for comp in path_components}
-                segment_from_id = get_component_id(segment_from) if segment_from else None
-                segment_to_id = get_component_id(segment_to) if segment_to else None
-                
-                if (segment_from_id in path_component_ids or segment_to_id in path_component_ids):
-                    visited_segment_ids.add(segment_id)
-                    to_visit_segments.append(segment)
-                    
-                    # Add new components to path
-                    if segment_from and segment_from_id not in path_component_ids:
-                        path_components.append(segment_from)
-                    if segment_to and segment_to_id not in path_component_ids:
-                        path_components.append(segment_to)
-        
-        return path_components
+        end = segment_data.get('from_component') or segment_data.get('to_component')
+        if end is None:
+            QMessageBox.information(self, "Create HVAC Path",
+                                    "Selected duct is not connected to any component.")
+            return
+        self._create_path_connected_to(end)
 
-    def order_segments_by_connectivity(self, segments, components):
-        """
-        Order segments by connectivity, traversing from source to terminal.
-        Returns segments in traversal order for proper path sequence.
-        """
-        if not segments:
-            return []
-        
-        # Get unique identifier for component
-        def get_component_id(comp):
-            if not comp:
-                return None
-            return comp.get('id', f"{comp.get('x', 0)}_{comp.get('y', 0)}")
-        
-        # Build adjacency: from_component_id -> segment
-        from_map = {}
-        to_set = set()
-        
-        for seg in segments:
-            from_comp = seg.get('from_component')
-            to_comp = seg.get('to_component')
-            from_id = get_component_id(from_comp)
-            to_id = get_component_id(to_comp)
-            
-            if from_id:
-                from_map[from_id] = seg
-            if to_id:
-                to_set.add(to_id)
-        
-        # Find start component (a 'from' that is never a 'to')
-        start_id = None
-        for seg in segments:
-            from_comp = seg.get('from_component')
-            from_id = get_component_id(from_comp)
-            if from_id and from_id not in to_set:
-                start_id = from_id
-                break
-        
-        # Fall back to first segment's from_component if no clear start
-        if not start_id and segments:
-            from_comp = segments[0].get('from_component')
-            start_id = get_component_id(from_comp)
-        
-        if not start_id:
-            return segments  # Can't determine order, return as-is
-        
-        # Traverse chain from start
+    def _create_path_connected_to(self, component):
+        """Create a path from everything joined to ``component`` by ducts,
+        following risers onto other pages."""
+        try:
+            components, segments = connected_route(component, *self._collect_route())
+            if len(components) < 2:
+                QMessageBox.information(self, "Create HVAC Path",
+                                        "Nothing is connected to the selected component.\n"
+                                        "Use the Duct tool to connect it to other equipment.")
+                return
+            self.create_hvac_path_from_components(components, segments)
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Failed to create HVAC path:\n{str(e)}")
+
+    def order_segments_by_connectivity(self, segments):
+        """Order ducts the way air runs through them, from source to terminal.
+        Ducts off the main run follow at the end."""
+        fed = [s.get('to_component') for s in segments if s.get('to_component')]
+        starts = [s for s in segments
+                  if s.get('from_component') and not any(s['from_component'] is c for c in fed)]
         ordered = []
-        visited = set()
-        current_id = start_id
-        
-        max_iterations = len(segments) + 2
-        iterations = 0
-        
-        while current_id and iterations < max_iterations:
-            iterations += 1
-            
-            seg = from_map.get(current_id)
-            if not seg:
-                break
-            
-            # Prevent loops
-            seg_id = id(seg)
-            if seg_id in visited:
-                break
-            visited.add(seg_id)
-            
-            ordered.append(seg)
-            
-            # Move to next component
-            to_comp = seg.get('to_component')
-            current_id = get_component_id(to_comp)
-        
-        # Add any remaining segments not yet in ordered list
-        for seg in segments:
-            if seg not in ordered:
-                ordered.append(seg)
-        
+        segment = (starts or segments or [None])[0]
+        while segment is not None and not any(segment is s for s in ordered):
+            ordered.append(segment)
+            end = segment.get('to_component')
+            segment = next((s for s in segments
+                            if end is not None and s.get('from_component') is end), None)
+        return ordered + [s for s in segments if not any(s is o for o in ordered)]
+
+    def _order_components(self, components, ordered_segments):
+        """Order components along the ducts, so that the path's source is where
+        the air comes from and not whichever component was clicked."""
+        along = [s.get(end) for s in ordered_segments for end in ('from_component', 'to_component')]
+        ordered = []
+        for component in along + components:
+            if component is not None and not any(component is c for c in ordered):
+                ordered.append(component)
+        # Ducts drawn against the airflow: keep the clicked unit as the source
+        clicked = components[0]
+        if (component_category(clicked.get('component_type')) == 'source'
+                and component_category(ordered[0].get('component_type')) != 'source'):
+            ordered = [clicked] + [c for c in ordered if c is not clicked]
         return ordered
-    
+
     def create_hvac_path_from_components(self, components, segments):
         """Create HVAC path from a list of connected components"""
         try:
-            # Add drawing ID and page number to components
-            for comp in components:
-                comp['drawing_id'] = self.drawing.id
-                comp['page_number'] = self.current_page_number
-            
-            # Filter segments that connect to any components in our path
-            # Be permissive: include a segment if EITHER endpoint is in the path's component set.
-            # The calculator later validates and creates DB segments only when at least one
-            # endpoint is resolvable, so over-including here is safe and avoids false negatives
-            # due to identity/equality nuances in dicts.
-            path_segments = []
-            logger.debug("DEBUG: Preparing path from %s components and %s segments (pre-filter)", len(components), len(segments))
-            for i, segment in enumerate(segments):
-                from_comp = segment.get('from_component')
-                to_comp = segment.get('to_component')
-                include = False
-                if from_comp and from_comp in components:
-                    include = True
-                if to_comp and to_comp in components:
-                    include = True
-                if include:
-                    path_segments.append(segment)
-                else:
-                    # Extra permissive fallback: include if either endpoint matches by position/type
-                    def comp_matches(c):
-                        if not c:
-                            return False
-                        for cmp in components:
-                            if (cmp.get('x') == c.get('x') and cmp.get('y') == c.get('y') and 
-                                cmp.get('component_type') == c.get('component_type')):
-                                return True
-                        return False
-                    if comp_matches(from_comp) or comp_matches(to_comp):
-                        path_segments.append(segment)
-                        include = True
-                logger.debug("DEBUG: Segment %s filter include=%s", i, include)
-            logger.debug("DEBUG: path_segments after filter: %s", len(path_segments))
-            
-            # Order segments by connectivity for proper path sequence
-            ordered_segments = self.order_segments_by_connectivity(path_segments, components)
-            logger.debug("DEBUG: Ordered %s segments by connectivity", len(ordered_segments))
+            ordered_segments = self.order_segments_by_connectivity(segments)
+            components = self._order_components(components, ordered_segments)
             
             # Open HVAC path dialog with drawing data
             from ui.dialogs.hvac_path_dialog import HVACPathDialog
@@ -2629,8 +2429,12 @@ class DrawingInterface(HelpMixin, QMainWindow):
                         except Exception as save_e:
                             logger.debug("DEBUG: Could not save path drawing elements: %s", save_e)
                         
-                        # Use the robust registration method
-                        self.register_existing_path_elements(saved_path)
+                        # Hand the elements over to the path in every window showing a
+                        # part of it; saving then drops their rows from before it existed
+                        for window in self._open_drawing_windows():
+                            window.register_existing_path_elements(saved_path)
+                        self._save_open_drawings()
+                        self.label_risers()
                         
                         # Ensure the path is visible
                         self.drawing_overlay.set_visible_paths([saved_path.id])
@@ -2655,6 +2459,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                     path_info = f"Successfully created HVAC path: {hvac_path.name}\n\n"
                     path_info += f"Components: {len(_components)}\n"
                     path_info += f"Segments: {len(_segments)}\n"
+                    path_info += f"Total duct length: {sum(s.get('length_real') or 0 for s in _segments):,.0f} ft\n"
 
                     if hvac_path.calculated_noise:
                         path_info += f"Noise Level: {hvac_path.noise_display()}\n"
@@ -3028,126 +2833,28 @@ class DrawingInterface(HelpMixin, QMainWindow):
             self.update_elements_display()
             
     def create_hvac_path_from_drawing(self):
-        """Create HVAC path from drawing elements using the dialog"""
+        """Create HVAC path from everything drawn on this page and what its risers lead to"""
         try:
-            # Get HVAC components and segments from drawing elements
-            overlay_data = self.drawing_overlay.get_elements_data() if self.drawing_overlay else {}
-            components = overlay_data.get('components', [])
-            segments = overlay_data.get('segments', [])
-            
-            logger.debug("DEBUG: create_hvac_path_from_drawing - Found %s components and %s segments", len(components), len(segments))
-            
-            # Debug: Print component details
-            for i, comp in enumerate(components):
-                logger.debug("DEBUG: Component %s: %s at (%s, %s)", i, comp.get('component_type', 'unknown'), comp.get('x', 0), comp.get('y', 0))
-            
-            # Debug: Print segment details
-            for i, seg in enumerate(segments):
-                logger.debug("DEBUG: Segment %s: from_component=%s, to_component=%s", i, seg.get('from_component') is not None, seg.get('to_component') is not None)
-                if seg.get('from_component'):
-                    logger.debug("DEBUG:   From: %s at (%s, %s)", seg['from_component'].get('component_type', 'unknown'), seg['from_component'].get('x', 0), seg['from_component'].get('y', 0))
-                if seg.get('to_component'):
-                    logger.debug("DEBUG:   To: %s at (%s, %s)", seg['to_component'].get('component_type', 'unknown'), seg['to_component'].get('x', 0), seg['to_component'].get('y', 0))
-            
-            if len(components) < 2:
-                QMessageBox.information(self, "Create HVAC Path", 
-                                       "Need at least 2 HVAC components to create a path.\n"
-                                       "Use the Component tool to place HVAC equipment.")
-                return
-            
-            if len(segments) == 0:
+            components, segments = self._collect_route()
+            here = [c for c in components if c['page_number'] == self.current_page_number
+                    and c['drawing_id'] == self.drawing.id]
+            if len(components) < 2 or not segments:
                 QMessageBox.information(self, "Create HVAC Path",
-                                       "Need at least 1 segment connection between components.\n"
-                                       "Use the Segment tool to connect HVAC components.")
+                                        "Need at least 2 HVAC components joined by a duct.\n"
+                                        "Place equipment with the Component tool and connect it "
+                                        "with the Duct tool.")
                 return
-            
-            # Open HVAC path dialog with drawing data
-            from ui.dialogs.hvac_path_dialog import HVACPathDialog
-            dialog = HVACPathDialog(self, self.project_id)
-            
-            # Connect to path_saved signal to handle registration
-            def on_path_saved(saved_path):
-                """Handle newly saved path by registering elements with drawing overlay"""
-                try:
-                    # Re-register the ORIGINAL drawing elements with the saved path ID
-                    # This ensures the visual segments remain visible and clickable
-                    if self.drawing_overlay and saved_path:
-                        # Temporarily disable clearing to prevent race conditions
-                        self.drawing_overlay.disable_clearing_temporarily()
-                        
-                        logger.debug("DEBUG: Registering saved path %s with drawing overlay", saved_path.id)
-                        
-                        # Find the actual overlay segments that match our drawing segments
-                        # to ensure we register the correct object instances
-                        overlay_components = []
-                        overlay_segments = []
-                        
-                        # Match components by position and type
-                        for comp_data in components:
-                            for overlay_comp in self.drawing_overlay.components:
-                                if (overlay_comp.get('x') == comp_data.get('x') and 
-                                    overlay_comp.get('y') == comp_data.get('y') and
-                                    overlay_comp.get('component_type') == comp_data.get('component_type')):
-                                    overlay_components.append(overlay_comp)
-                                    break
-                        
-                        # Match segments by start/end positions
-                        for seg_data in segments:
-                            for overlay_seg in self.drawing_overlay.segments:
-                                if (abs(overlay_seg.get('start_x', 0) - seg_data.get('start_x', 0)) < 5 and
-                                    abs(overlay_seg.get('start_y', 0) - seg_data.get('start_y', 0)) < 5 and
-                                    abs(overlay_seg.get('end_x', 0) - seg_data.get('end_x', 0)) < 5 and
-                                    abs(overlay_seg.get('end_y', 0) - seg_data.get('end_y', 0)) < 5):
-                                    overlay_segments.append(overlay_seg)
-                                    break
-                        
-                        # Register the actual overlay elements, not copies
-                        self.drawing_overlay.register_path_elements(saved_path.id, overlay_components, overlay_segments)
-                        
-                        # Ensure the path is visible
-                        self.drawing_overlay.set_visible_paths([saved_path.id])
-                        
-                        logger.debug("DEBUG: Successfully registered path %s with %s components and %s segments", saved_path.id, len(overlay_components), len(overlay_segments))
-                        
-                        # Update overlay to reflect the registered path
-                        self.drawing_overlay.update()
-                        
-                        # Re-enable clearing now that registration is complete
-                        self.drawing_overlay.enable_clearing()
-                        
-                except Exception as e:
-                    print(f"ERROR: Failed to register saved path with overlay: {e}")
-                    # Make sure to re-enable clearing even if there was an error
-                    if hasattr(self, 'drawing_overlay') and self.drawing_overlay:
-                        self.drawing_overlay.enable_clearing()
-            
-            # Connect the signal before opening dialog
-            dialog.path_saved.connect(on_path_saved)
-
-            # Pass drawing data to the dialog
-            dialog.set_drawing_data(components, segments, self.drawing.id, self.current_page_number)
-
-            def on_dialog_finished_2(result, _dialog=dialog):
-                if result == QDialog.Accepted:
-                    QMessageBox.information(
-                        self, "HVAC Path Created",
-                        f"Successfully created HVAC path: {_dialog.path.name if _dialog.path else 'Unknown'}"
-                    )
-                    self.load_saved_paths()
-                    self.paths_updated.emit()
-
-                if hasattr(self, '_open_hvac_dialogs'):
-                    self._open_hvac_dialogs.discard(_dialog)
-
-            dialog.finished.connect(on_dialog_finished_2)
-            if not hasattr(self, '_open_hvac_dialogs'):
-                self._open_hvac_dialogs = set()
-            self._open_hvac_dialogs.add(dialog)
-            dialog.show()
-
+            keep = []
+            for component in here:
+                for joined in connected_route(component, components, segments)[0]:
+                    if not any(joined is c for c in keep):
+                        keep.append(joined)
+            segments = [s for s in segments
+                        if any(s.get('from_component') is c or s.get('to_component') is c for c in keep)]
+            self.create_hvac_path_from_components(keep, segments)
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to create HVAC path:\n{str(e)}")
-    
+
     def analyze_hvac_path(self):
         """Analyze HVAC noise path from selected components"""
         try:
@@ -3165,7 +2872,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             if len(segments) == 0:
                 QMessageBox.information(self, "HVAC Analysis",
                                        "Need at least 1 segment connection between components.\n"
-                                       "Use the Segment tool to connect HVAC components.")
+                                       "Use the Duct tool to connect HVAC components.")
                 return
             
             # Create a simple path from first to last component
@@ -4364,6 +4071,9 @@ class DrawingInterface(HelpMixin, QMainWindow):
         """Open component or segment editor when double-clicked on the drawing overlay."""
         try:
             etype = (element or {}).get('type')
+            if (element or {}).get('route_link_id'):
+                self.edit_riser(element)
+                return
             if etype == 'component':
                 # Prefer DB component id embedded via registration; else try to match by position/type
                 db_id = element.get('db_component_id')
@@ -5098,6 +4808,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                                 'hvac_component_id': db_comp.id,
                                 'db_path_id': hvac_path.id,
                                 'hvac_path_id': hvac_path.id,
+                                'route_link_id': db_comp.route_link_id,
                                 'saved_zoom': 1.0,  # DB coordinates are at base zoom
                                 # Always set page_number - use DB value if available, else current_page
                                 # This prevents elements from appearing on all pages
@@ -5329,15 +5040,23 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 normalized['saved_zoom'] = 1.0  # Store at base zoom
                 normalized_segments.append(normalized)
             
-            # Use the element manager to save path-linked elements
-            elements_saved = self.element_manager.save_path_elements(
-                self.drawing.id,
-                self.project_id,
-                hvac_path_id,
-                normalized_components,
-                normalized_segments,
-                self.current_page_number
-            )
+            # A route can run over several pages; each page keeps its own elements
+            pages = {}
+            for kind, elements in ((0, normalized_components), (1, normalized_segments)):
+                for element in elements:
+                    if element.get('is_riser'):
+                        continue  # shown by its two markers, not drawn on a page
+                    key = element.get('drawing_id') or self.drawing.id, element['page_number']
+                    pages.setdefault(key, ([], []))[kind].append(element)
+            elements_saved = 0
+            for (drawing_id, page), (page_components, page_segments) in pages.items():
+                elements_saved += self.element_manager.save_path_elements(
+                    drawing_id, self.project_id, hvac_path_id,
+                    page_components, page_segments, page)
+            # Those elements were loose until now; the path's rows replace them
+            for element in normalized_components + normalized_segments:
+                if element.get('saved_row_id'):
+                    self.element_manager.delete_element(element['saved_row_id'])
             
             logger.debug("DEBUG: Saved %s drawing elements linked to path %s", elements_saved, hvac_path_id)
             
@@ -5738,12 +5457,13 @@ class DrawingInterface(HelpMixin, QMainWindow):
             logger.warning("pan_to_element_on_drawing error: %s", e)
     
     def navigate_to_location(self, drawing_id: int, page_number: int,
-                             center_x: float = None, center_y: float = None):
+                             center_x: float = None, center_y: float = None, then=None):
         """Navigate the viewer to a specific drawing page and optional position.
 
         If drawing_id matches this window's drawing, jumps to the page directly.
         Otherwise, looks for an existing DrawingInterface for that drawing or opens
-        a new one, then navigates to the requested page.
+        a new one, then navigates to the requested page. ``then`` is called with
+        the window that shows the page once it is there.
         """
         from PySide6.QtWidgets import QApplication
 
@@ -5752,6 +5472,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
             self.show()
             self.raise_()
             self.activateWindow()
+            if then:
+                then(self)
             return
 
         # Find an already-open DrawingInterface for the target drawing
@@ -5759,7 +5481,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             if (isinstance(widget, DrawingInterface)
                     and widget.drawing
                     and widget.drawing.id == drawing_id):
-                widget.navigate_to_location(drawing_id, page_number, center_x, center_y)
+                widget.navigate_to_location(drawing_id, page_number, center_x, center_y, then)
                 widget.raise_()
                 widget.activateWindow()
                 return
@@ -5769,6 +5491,8 @@ class DrawingInterface(HelpMixin, QMainWindow):
 
         def _on_loaded():
             new_iface._jump_to_page_and_center(page_number, center_x, center_y)
+            if then:
+                then(new_iface)
 
         QTimer.singleShot(300, _on_loaded)
         new_iface.show()

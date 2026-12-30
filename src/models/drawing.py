@@ -296,6 +296,7 @@ class DrawingPage(Base):
     floor_label = Column(String(100))
     is_typical = Column(Boolean, default=False)
     typical_for_floors = Column(Text)
+    floor_elevation_ft = Column(Float)  # height above any common datum; drops are differences
 
     pdf_page_width = Column(Float)
     pdf_page_height = Column(Float)
@@ -313,6 +314,7 @@ class DrawingPage(Base):
             'floor_label': self.floor_label,
             'is_typical': self.is_typical,
             'typical_for_floors': self.typical_for_floors,
+            'floor_elevation_ft': self.floor_elevation_ft,
             'pdf_page_width': self.pdf_page_width,
             'pdf_page_height': self.pdf_page_height,
         }

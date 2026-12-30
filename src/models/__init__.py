@@ -11,6 +11,7 @@ from .drawing import Drawing, DrawingPage
 from .space import Space, SpaceNoiseSource, RoomBoundary, SpaceSurfaceMaterial, SurfaceType
 from .hvac import (HVACComponent, HVACPath, HVACSegment, SegmentFitting,
                    SilencerProduct, SilencerPlacementAnalysis, HVACReceiverResult)
+from .route_link import RouteLink
 from .drawing_elements import DrawingElement, DrawingElementManager
 from .rt60_models import (SurfaceCategory, SurfaceType, AcousticMaterial, 
                          RoomSurfaceInstance, RT60CalculationResult)
@@ -31,6 +32,7 @@ __all__ = [
 	'Project',
 	'Drawing',
 	'DrawingPage',
+	'RouteLink',
 	'Space',
 	'SpaceNoiseSource',
 	'SpaceSurfaceMaterial',

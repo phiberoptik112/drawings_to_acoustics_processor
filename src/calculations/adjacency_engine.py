@@ -565,32 +565,10 @@ class AdjacencyEngine:
             ).all()
             components_by_id = {c.id: c for c in page_components}
 
-            # Also load all project components for path reconstruction
-            all_components = session.query(HVACComponent).filter_by(
-                project_id=self.project_id
-            ).all()
-            all_comps_by_id = {c.id: c for c in all_components}
-
             for path in hvac_paths:
-                polyline = extract_hvac_polyline(path, all_comps_by_id)
-                if not polyline:
-                    continue
-
-                # Filter to segments on this page (by floor_label or by component membership)
-                page_segments = [
-                    ps for ps in polyline
-                    if ps.start_x is not None and (
-                        ps.floor_label == page_floor_label or
-                        any(c.id in components_by_id for c in [])  # fallback
-                    )
-                ]
-                # Simpler: check if segment endpoints are from components on this page
-                page_segments = []
-                for ps in polyline:
-                    for seg in (path.segments or []):
-                        if seg.from_component_id in components_by_id or seg.to_component_id in components_by_id:
-                            page_segments.append(ps)
-                            break
+                # Only ducts with both ends here: coordinates of another page
+                # mean nothing on this one, and a riser is not drawn on either
+                page_segments = extract_hvac_polyline(path, components_by_id)
 
                 if not page_segments:
                     continue
