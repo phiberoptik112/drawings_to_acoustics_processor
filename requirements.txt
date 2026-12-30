@@ -1,5 +1,6 @@
 # Core GUI Framework
-PySide6==6.10.1
+# Floor, not a pin: newer releases are fine, 6.9.1 is the oldest version tested
+PySide6>=6.9.1
 
 # Database ORM
 SQLAlchemy==2.0.46

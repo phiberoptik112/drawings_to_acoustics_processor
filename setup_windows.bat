@@ -14,20 +14,20 @@ set "STAMP=.venv\.requirements-installed"
 
 if exist "%VENV_PY%" goto install
 
-REM --- Find a supported Python (3.10 - 3.13, 3.12 preferred) ---------------
+REM --- Find a supported Python (3.11 - 3.13, 3.12 preferred) ---------------
 echo Looking for Python...
 set "PY_CMD="
-for %%V in (3.12 3.13 3.11 3.10) do (
+for %%V in (3.12 3.13 3.11) do (
     if not defined PY_CMD (
         py -%%V -c "import sys" >nul 2>&1 && set "PY_CMD=py -%%V"
     )
 )
 if not defined PY_CMD (
-    python -c "import sys; sys.exit(0 if (3,10) <= sys.version_info[:2] <= (3,13) else 1)" >nul 2>&1 && set "PY_CMD=python"
+    python -c "import sys; sys.exit(0 if (3,11) <= sys.version_info[:2] <= (3,13) else 1)" >nul 2>&1 && set "PY_CMD=python"
 )
 if not defined PY_CMD (
     echo.
-    echo ERROR: No supported Python found ^(need 3.10 to 3.13; 3.12 recommended^).
+    echo ERROR: No supported Python found ^(need 3.11 to 3.13; 3.12 recommended^).
     echo   Install it from https://www.python.org/downloads/windows/
     echo   and keep "py launcher" ticked in the installer.
     echo   The "python" that opens the Microsoft Store does not count.
