@@ -34,6 +34,7 @@ class DrawingOverlay(QWidget):
     space_clicked = Signal(dict)              # Emitted when a saved space is clicked
     element_hovered = Signal(object, str)     # Emitted when hovering over an element (id, type)
     element_unhovered = Signal()              # Emitted when leaving an element
+    point_pick_cancelled = Signal()           # Escape pressed while waiting for pick_point()
     placement_blocked = Signal(dict)          # Emitted when placement is blocked (duplicate near visible path)
 
     # Silencer placement mode signals
@@ -59,6 +60,8 @@ class DrawingOverlay(QWidget):
         # Hover bookkeeping
         self._last_hover_key = None
         self._snap_lists_page = None
+        # While set, the next left click is reported here instead of to the tool
+        self._point_pick_callback = None
 
         # Zoom/base caches
         self._current_zoom_factor = 1.0
@@ -139,7 +142,8 @@ class DrawingOverlay(QWidget):
         
     def set_tool(self, tool_type):
         self.tool_manager.set_tool(tool_type)
-        if tool_type == ToolType.SEGMENT:
+        self._point_pick_callback = None
+        if tool_type in (ToolType.SEGMENT, ToolType.COMPONENT):
             self.update_segment_tool_components()
         if tool_type == ToolType.COMPONENT:
             self.setup_component_tool_duplicate_checker()
@@ -148,6 +152,17 @@ class DrawingOverlay(QWidget):
         self.setCursor(_TOOL_CURSORS.get(tool_type, Qt.ArrowCursor))
         self.update()
         
+    def pick_point(self, callback):
+        """Send the next left click to ``callback(x, y)`` instead of the tool.
+
+        Pass None to stop. Choosing a tool or pressing Escape also stops it.
+        """
+        self._point_pick_callback = callback
+        self.tool_manager.hover_tool(None)
+        self.setCursor(Qt.PointingHandCursor if callback else
+                       _TOOL_CURSORS.get(self.tool_manager.current_tool_type, Qt.ArrowCursor))
+        self.update()
+
     def set_component_type(self, component_type):
         self.tool_manager.set_component_type(component_type)
     
@@ -532,7 +547,15 @@ class DrawingOverlay(QWidget):
                 self.update()
                 return
 
-            if self.tool_manager.current_tool_type == ToolType.SEGMENT:
+            if self._point_pick_callback is not None:
+                callback = self._point_pick_callback
+                self.pick_point(None)
+                # Deferred: the callback may open a dialog, and Qt should finish
+                # delivering this click first
+                QTimer.singleShot(0, lambda: callback(point.x(), point.y()))
+                return
+
+            if self.tool_manager.current_tool_type in (ToolType.SEGMENT, ToolType.COMPONENT):
                 # Element visibility/page may have changed since the tool was armed
                 self.update_segment_tool_components()
             self.coordinates_clicked.emit(event.x(), event.y())
@@ -570,6 +593,9 @@ class DrawingOverlay(QWidget):
             if event.buttons() & Qt.LeftButton:
                 self._handle_silencer_drag(point)
             self.update()
+            return
+
+        if self._point_pick_callback is not None:
             return
 
         tool_type = self.tool_manager.current_tool_type
@@ -698,6 +724,11 @@ class DrawingOverlay(QWidget):
             if self._silencer_placement_mode:
                 self.exit_silencer_placement_mode(save=False)
                 self.update()
+                return
+
+            if self._point_pick_callback is not None:
+                self.pick_point(None)
+                self.point_pick_cancelled.emit()
                 return
 
             self.tool_manager.cancel_tool()

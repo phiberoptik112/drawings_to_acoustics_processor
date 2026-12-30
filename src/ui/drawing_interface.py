@@ -11,12 +11,13 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                              QToolBar, QButtonGroup, QPushButton, 
                              QLabel, QComboBox, QLineEdit, QGroupBox, 
                              QListWidget, QListWidgetItem, QMessageBox, QFileDialog, QSplitter,
-                             QFrame, QSpinBox, QDialog, QCheckBox)
+                             QFrame, QSpinBox, QDialog, QCheckBox, QMenu, QToolButton)
 from PySide6.QtCore import Qt, QSize, Signal, QTimer
-from PySide6.QtGui import QIcon, QFont, QAction, QActionGroup
+from PySide6.QtGui import QIcon, QFont, QAction, QActionGroup, QPainter, QPixmap
 
 from models import get_session, Drawing, Project, Space, RoomBoundary, DrawingElementManager
 from drawing import PDFViewer, DrawingOverlay, ScaleManager, ToolType
+from drawing.component_glyphs import draw_component_glyph
 from ui.dialogs.scale_dialog import ScaleDialog
 from ui.dialogs.room_properties import RoomPropertiesDialog
 from ui.dialogs.hvac_path_dialog import HVACPathDialog
@@ -32,6 +33,9 @@ from ui.widgets.path_analysis_panel import PathAnalysisPanel
 from ui.widgets.drawing_spaces_panel import DrawingSpacesPanel
 
 
+# Not a ToolType: the marker is one picked point, handled by this window
+NOISE_SOURCE_TOOL = "noise_source"
+
 # Display name, on-canvas hint and badge colour for each drawing tool
 TOOL_DISPLAY = {
     ToolType.SELECT: ("Select / Edit",
@@ -41,11 +45,12 @@ TOOL_DISPLAY = {
     ToolType.POLYGON: ("Polygon (Space)",
                        "Click each corner \u00b7 click the first point or double-click to close \u00b7 Esc cancels",
                        "#1565C0"),
-    ToolType.COMPONENT: ("Component", "Click to place \u00b7 change the type in the left panel", "#E65100"),
-    ToolType.SEGMENT: ("Duct Segment",
-                       "Press on a component and drag to another \u00b7 green = will connect, red = loose end",
+    ToolType.COMPONENT: ("Component", "Click once to place equipment \u00b7 change the type from the toolbar arrow \u00b7 D draws ducts", "#E65100"),
+    ToolType.SEGMENT: ("Duct",
+                       "Press on a component and drag to another \u00b7 green = will connect, red = loose end \u00b7 C places equipment",
                        "#2E7D32"),
     ToolType.MEASURE: ("Measure", "Drag between two points", "#AD1457"),
+    NOISE_SOURCE_TOOL: ("Noise Source", "Click once to place a noise source marker \u00b7 Esc cancels", "#6A1B9A"),
 }
 
 
@@ -99,6 +104,10 @@ class DrawingInterface(HelpMixin, QMainWindow):
         
         # Noise source marker placement mode
         self._noise_source_marker_mode = False
+        # Puts the usual badge text back after a hint
+        self._tool_hint_timer = QTimer(self)
+        self._tool_hint_timer.setSingleShot(True)
+        self._tool_hint_timer.timeout.connect(self._update_tool_badge)
         
         # Adjacency engine (lazy-init on first use)
         self._adjacency_engine = None
@@ -187,6 +196,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         self.status_bar = self.statusBar()
         self.update_status_bar()
 
+        self._sync_component_action()
         # Open in Select mode so a stray drag never starts drawing a room
         self.set_drawing_tool(ToolType.SELECT)
         
@@ -242,7 +252,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
     def create_toolbar(self):
         """Create the main toolbar"""
         toolbar = QToolBar()
-        toolbar.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.addToolBar(toolbar)
         
         # Tool selection buttons
@@ -251,49 +261,60 @@ class DrawingInterface(HelpMixin, QMainWindow):
         self.tool_group = QActionGroup(self)
         self.tool_group.setExclusive(True)
         
-        # Rectangle tool
-        rect_action = QAction('🔲 Rectangle', self)
-        rect_action.setCheckable(True)
-        rect_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.RECTANGLE))
-        toolbar.addAction(rect_action)
-        self.tool_group.addAction(rect_action)
-        
-        # Component tool
-        comp_action = QAction('🔧 Component', self)
-        comp_action.setCheckable(True)
-        comp_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.COMPONENT))
-        toolbar.addAction(comp_action)
-        self.tool_group.addAction(comp_action)
-        
-        # Segment tool
-        seg_action = QAction('━ Segment', self)
-        seg_action.setCheckable(True)
-        seg_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.SEGMENT))
-        toolbar.addAction(seg_action)
-        self.tool_group.addAction(seg_action)
+        def add_tool(tool_type, text, shortcut, tip, slot=None):
+            action = QAction(text, self)
+            action.setCheckable(True)
+            action.setShortcut(shortcut)
+            action.setToolTip(f"{tip}  [{shortcut}]")
+            action.triggered.connect(slot or (lambda: self.set_drawing_tool(tool_type)))
+            toolbar.addAction(action)
+            self.tool_group.addAction(action)
+            # The checked button takes the color of the on-canvas badge
+            color = TOOL_DISPLAY[tool_type][2]
+            toolbar.widgetForAction(action).setStyleSheet(
+                f"QToolButton:checked {{ background-color: {color}; color: white;"
+                f" border-radius: 4px; }}"
+                "QToolButton { padding: 4px 6px; }"
+                "QToolButton[popupMode=\"1\"] { padding-right: 20px; }"  # room for the arrow
+                "QToolButton::menu-button { width: 16px; }")
+            return action
 
-        # Polygon tool
-        poly_action = QAction('🔷 Polygon', self)
-        poly_action.setCheckable(True)
-        poly_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.POLYGON))
-        toolbar.addAction(poly_action)
-        self.tool_group.addAction(poly_action)
-
-        # Edit/Select tool
-        edit_action = QAction('✏️ Select/Edit', self)
-        edit_action.setCheckable(True)
+        edit_action = add_tool(ToolType.SELECT, '✏️ Select/Edit', 'V',
+                               "Select, move and edit existing elements (double-click to edit)")
         edit_action.setChecked(True)
-        edit_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.SELECT))
-        toolbar.addAction(edit_action)
-        self.tool_group.addAction(edit_action)
-        
-        # Measure tool
-        measure_action = QAction('📏 Measure', self)
-        measure_action.setCheckable(True)
-        measure_action.triggered.connect(lambda: self.set_drawing_tool(ToolType.MEASURE))
-        toolbar.addAction(measure_action)
-        self.tool_group.addAction(measure_action)
-        
+        toolbar.addSeparator()
+
+        # HVAC: equipment first, then the ducts that connect it
+        comp_action = add_tool(ToolType.COMPONENT, 'Component', 'C',
+                               "Place equipment such as an AHU, VAV or diffuser with one click. "
+                               "The arrow picks the type.")
+        self.component_menu = QMenu(self)
+        self.component_type_group = QActionGroup(self)
+        for index, (key, comp) in enumerate(STANDARD_COMPONENTS.items()):
+            type_action = self.component_menu.addAction(self._component_icon(key), comp['name'])
+            type_action.setCheckable(True)
+            type_action.setData(key)
+            type_action.triggered.connect(lambda _=False, i=index: self._arm_component(i))
+            self.component_type_group.addAction(type_action)
+        comp_button = toolbar.widgetForAction(comp_action)
+        comp_button.setMenu(self.component_menu)
+        comp_button.setPopupMode(QToolButton.MenuButtonPopup)
+        seg_action = add_tool(ToolType.SEGMENT, '━ Duct', 'D',
+                              "Draw a duct run: drag from one component to another")
+        toolbar.addSeparator()
+
+        rect_action = add_tool(ToolType.RECTANGLE, '🔲 Room', 'R',
+                               "Drag to outline a room (opens Space properties)")
+        poly_action = add_tool(ToolType.POLYGON, '🔷 Room (polygon)', 'P',
+                               "Click corners to outline an irregular room")
+        toolbar.addSeparator()
+
+        measure_action = add_tool(ToolType.MEASURE, '📏 Measure', 'M',
+                                  "Measure a distance on the drawing")
+        self._noise_source_action = add_tool(
+            NOISE_SOURCE_TOOL, '🔊 Noise Src', 'N', "Click to place a noise source marker",
+            slot=lambda: self.set_noise_source_marker_mode(True))
+
         # Keep references so programmatic tool changes update the toolbar
         self.tool_actions = {
             ToolType.RECTANGLE: rect_action,
@@ -303,20 +324,6 @@ class DrawingInterface(HelpMixin, QMainWindow):
             ToolType.SELECT: edit_action,
             ToolType.MEASURE: measure_action,
         }
-        rect_action.setToolTip("Drag to outline a room (opens Space properties)")
-        comp_action.setToolTip("Click to place an HVAC component; pick its type in the left panel")
-        seg_action.setToolTip("Drag from one component to another to draw a duct segment")
-        poly_action.setToolTip("Click corners to outline an irregular room")
-        edit_action.setToolTip("Select, move and edit existing elements (double-click to edit)")
-        measure_action.setToolTip("Measure a distance on the drawing")
-        
-        # Noise Source Marker tool
-        ns_action = QAction('🔊 Noise Src', self)
-        ns_action.setCheckable(True)
-        ns_action.triggered.connect(lambda: self.set_noise_source_marker_mode(True))
-        toolbar.addAction(ns_action)
-        self.tool_group.addAction(ns_action)
-        self._noise_source_action = ns_action
 
         toolbar.addSeparator()
         
@@ -596,6 +603,11 @@ class DrawingInterface(HelpMixin, QMainWindow):
             self.drawing_overlay.element_unhovered.connect(self.on_drawing_element_unhovered)
             # Handle placement blocked signal (duplicate near visible path)
             self.drawing_overlay.placement_blocked.connect(self.handle_placement_blocked)
+            self.drawing_overlay.point_pick_cancelled.connect(
+                lambda: self.set_drawing_tool(ToolType.SELECT))
+            # Gestures that belong to the other HVAC tool
+            for tool_type in (ToolType.COMPONENT, ToolType.SEGMENT):
+                self.drawing_overlay.tool_manager.tools[tool_type].wrong_tool.connect(self._show_tool_hint)
             # Connect segment validation error signal to show popup
             self._connect_segment_validation_error()
             
@@ -651,7 +663,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         from PySide6.QtWidgets import QMessageBox
         QMessageBox.warning(
             self,
-            "Invalid Segment",
+            "Duct Not Connected",
             error_msg,
             QMessageBox.Ok
         )
@@ -800,6 +812,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         if self.drawing_overlay:
             self.drawing_overlay.set_tool(tool_type)
             self._current_tool_type = tool_type
+            self._noise_source_marker_mode = False
             name = TOOL_DISPLAY.get(tool_type, (tool_type.value.title(),))[0]
             self.mode_label.setText(f"Current Tool: {name}")
 
@@ -837,13 +850,49 @@ class DrawingInterface(HelpMixin, QMainWindow):
             self.path_mode_label.setText("Mode: Creating New Path")
             self.path_mode_label.setStyleSheet("font-weight: bold; color: #2196F3; padding: 2px;")
 
-    def _update_tool_badge(self):
-        """Refresh the on-canvas badge naming the active tool and how to use it."""
+    @staticmethod
+    def _component_icon(component_key):
+        """The glyph used on the drawing, as a toolbar/menu icon."""
+        pixmap = QPixmap(48, 48)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        draw_component_glyph(painter, 24, 24, component_key, radius=16)
+        painter.end()
+        return QIcon(pixmap)
+
+    def _arm_component(self, combo_index):
+        """Pick a component type and switch to placing it."""
+        self.component_combo.setCurrentIndex(combo_index)
+        self.set_drawing_tool(ToolType.COMPONENT)
+
+    def _sync_component_action(self):
+        """Show the armed component type on the toolbar button and menu."""
+        key = self.component_combo.currentData()
+        name = STANDARD_COMPONENTS.get(key, {}).get('name', key or '')
+        action = self.tool_actions[ToolType.COMPONENT]
+        action.setIcon(self._component_icon(key))
+        action.setText(f"Component: {name}")
+        for type_action in self.component_type_group.actions():
+            type_action.setChecked(type_action.data() == key)
+
+    def _show_tool_hint(self, message):
+        """Explain a gesture that did nothing, on the badge where the user is looking."""
+        self.status_bar.showMessage(message, 6000)
+        self._update_tool_badge(hint=f"\u26a0 {message}")
+        self._tool_hint_timer.start(6000)
+
+    def _update_tool_badge(self, hint=None):
+        """Refresh the on-canvas badge naming the active tool and how to use it.
+
+        ``hint`` replaces the usual usage line until the next refresh.
+        """
         badge = getattr(self, 'tool_badge', None)
         tool_type = getattr(self, '_current_tool_type', None)
         if badge is None or tool_type is None:
             return
-        name, hint, color = TOOL_DISPLAY.get(tool_type, (tool_type.value.title(), "", "#455A64"))
+        name, usage, color = TOOL_DISPLAY[tool_type]
+        hint = hint or usage
         if tool_type == ToolType.COMPONENT:
             key = self.component_combo.currentData()
             comp_name = STANDARD_COMPONENTS.get(key, {}).get('name', key or '')
@@ -864,13 +913,19 @@ class DrawingInterface(HelpMixin, QMainWindow):
         badge.show()
             
     def set_noise_source_marker_mode(self, active):
-        """Activate noise source marker placement mode."""
-        self._noise_source_marker_mode = active
-        if active:
+        """Wait for one click that places a noise source marker, or stop waiting."""
+        self.set_drawing_tool(ToolType.SELECT)
+        if active and self.drawing_overlay:
+            self._noise_source_marker_mode = True
+            self._current_tool_type = NOISE_SOURCE_TOOL
+            self._noise_source_action.setChecked(True)
             self.mode_label.setText("Current Tool: Noise Source Marker")
-            if self.drawing_overlay:
-                self.drawing_overlay.set_tool(ToolType.SELECT)
-            self.status_bar.showMessage("Click on the drawing to place a noise source marker", 5000)
+            self._update_tool_badge()
+            self.drawing_overlay.pick_point(self._place_noise_source)
+
+    def _place_noise_source(self, x, y):
+        self._handle_noise_source_click(x, y)
+        self.set_drawing_tool(ToolType.SELECT)
 
     def _handle_noise_source_click(self, x, y):
         """Handle a click in noise source marker placement mode."""
@@ -949,6 +1004,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         """Handle component type change"""
         if self.drawing_overlay and component_key:
             self.drawing_overlay.set_component_type(component_key)
+            self._sync_component_action()
             self._update_tool_badge()
             
     def pdf_coordinates_clicked(self, x, y):
@@ -1239,7 +1295,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
             item.setData(Qt.UserRole, element_data)
         elif element_type == 'segment':
             length_text = element_data.get('length_formatted', '')
-            item = QListWidgetItem(f"━ Segment - {length_text}")
+            item = QListWidgetItem(f"━ Duct - {length_text}")
             item.setData(Qt.UserRole, element_data)
         elif element_type == 'measurement':
             length_text = element_data.get('length_formatted', '')
@@ -1927,7 +1983,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
         # Add segments
         for seg_data in overlay_data.get('segments', []):
             length_formatted = seg_data.get('length_formatted', f"{seg_data.get('length_real', 0):.1f} ft")
-            item = QListWidgetItem(f"━ Segment - {length_formatted}")
+            item = QListWidgetItem(f"━ Duct - {length_formatted}")
             item.setData(Qt.UserRole, seg_data)
             self.elements_list.addItem(item)
             
@@ -5469,7 +5525,7 @@ class DrawingInterface(HelpMixin, QMainWindow):
                 from_name = segment.from_component.name if segment.from_component else "?"
                 to_name = segment.to_component.name if segment.to_component else "?"
                 
-                item = QListWidgetItem(f"━ Segment: {from_name} → {to_name} ({length_formatted})")
+                item = QListWidgetItem(f"━ Duct: {from_name} → {to_name} ({length_formatted})")
                 item.setData(Qt.UserRole, {
                     'type': 'segment',
                     'length_real': length,
