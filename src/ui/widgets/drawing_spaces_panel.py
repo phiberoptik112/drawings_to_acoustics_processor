@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional, Set
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QBrush, QFont
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -49,30 +49,6 @@ class DrawingSpacesPanel(QWidget):
     def _init_ui(self):
         self.setMinimumWidth(220)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        self.setStyleSheet("""
-            DrawingSpacesPanel {
-                background-color: #f5f5f5;
-                color: #333;
-            }
-            DrawingSpacesPanel QWidget {
-                background-color: #f5f5f5;
-                color: #333;
-            }
-            DrawingSpacesPanel QLabel {
-                color: #333;
-                background-color: transparent;
-            }
-            DrawingSpacesPanel QPushButton, DrawingSpacesPanel QToolButton {
-                background-color: #e0e0e0;
-                color: #333;
-                border: 1px solid #ccc;
-                border-radius: 3px;
-                padding: 4px 8px;
-            }
-            DrawingSpacesPanel QPushButton:hover, DrawingSpacesPanel QToolButton:hover {
-                background-color: #d0d0d0;
-            }
-        """)
 
         layout = QVBoxLayout()
         layout.setContentsMargins(8, 8, 8, 8)
@@ -112,7 +88,7 @@ class DrawingSpacesPanel(QWidget):
         content_layout.addWidget(self.tree, 1)
 
         self.summary_label = QLabel("No spaces on this drawing")
-        self.summary_label.setStyleSheet("color: #888; font-style: italic;")
+        self.summary_label.setStyleSheet("color: palette(placeholder-text); font-style: italic;")
         content_layout.addWidget(self.summary_label)
 
         layout.addWidget(self.content_widget, 1)
@@ -151,10 +127,10 @@ class DrawingSpacesPanel(QWidget):
         for page_num, item in self._page_items.items():
             if page_num == page_number:
                 item.setFont(0, highlight_font)
-                item.setForeground(0, QColor("#1565C0"))
+                item.setForeground(0, QBrush(self.palette().link().color()))
             else:
                 item.setFont(0, normal_font)
-                item.setForeground(0, QColor("#333333"))
+                item.setData(0, Qt.ForegroundRole, None)  # default text color
 
     def refresh(self):
         """Reload the space tree for the current drawing."""
@@ -231,7 +207,7 @@ class DrawingSpacesPanel(QWidget):
                     space_item = QTreeWidgetItem(page_item)
                     space_item.setText(0, f"  🏠 {entry['name']}")
                     space_item.setData(0, Qt.UserRole, {"type": "space", **entry})
-                    space_item.setForeground(0, QColor("#90CAF9"))
+                    space_item.setForeground(0, QBrush("#90CAF9"))
 
             if unplaced:
                 unplaced_item = QTreeWidgetItem(self.tree)
@@ -254,7 +230,7 @@ class DrawingSpacesPanel(QWidget):
                             "center_y": None,
                         },
                     )
-                    space_item.setForeground(0, QColor("#90CAF9"))
+                    space_item.setForeground(0, QBrush("#90CAF9"))
 
             self.summary_label.setText(
                 f"{total_spaces} space{'s' if total_spaces != 1 else ''} on this drawing"

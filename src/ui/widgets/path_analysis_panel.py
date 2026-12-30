@@ -61,7 +61,9 @@ class PathAnalysisPanel(QWidget):
         self.setMinimumWidth(300)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         
-        # Ensure light background and dark text for the entire panel and all child widgets
+        # The diagram cards are color-coded for a light surface, so this panel stays
+        # light in both themes. Without the attribute only its children are painted.
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet("""
             PathAnalysisPanel {
                 background-color: #f5f5f5;

@@ -71,18 +71,14 @@ class SplashScreen(QWidget):
         self.setGeometry(300, 300, 600, 400)
         # Scope styles to this widget to avoid leaking to dialogs
         self.setStyleSheet("""
-            QWidget#SplashRoot {
-                background-color: #ffffff;
-            }
             QLabel#title {
                 font-size: 24px;
                 font-weight: bold;
-                color: #2c3e50;
                 margin: 20px;
             }
             QLabel#subtitle {
                 font-size: 14px;
-                color: #7f8c8d;
+                color: palette(placeholder-text);
                 margin-bottom: 20px;
             }
             QPushButton {
@@ -100,14 +96,15 @@ class SplashScreen(QWidget):
                 background-color: #21618c;
             }
             QListWidget {
-                background-color: black;
-                border: 1px solid #bdc3c7;
+                background-color: palette(base);
+                color: palette(text);
+                border: 1px solid palette(mid);
                 border-radius: 5px;
                 font-size: 12px;
             }
             QListWidget::item {
                 padding: 8px;
-                border-bottom: 1px solid #ecf0f1;
+                border-bottom: 1px solid palette(midlight);
             }
             QListWidget::item:selected {
                 background-color: #3498db;
@@ -138,7 +135,7 @@ class SplashScreen(QWidget):
         # Recent projects section
         recent_label = QLabel("Recent Projects")
         recent_label.setFont(QFont("Arial", 14, QFont.Bold))
-        recent_label.setStyleSheet("color: #2c3e50; margin-top: 10px;")
+        recent_label.setStyleSheet("margin-top: 10px;")
         
         self.recent_projects_list = QListWidget()
         self.recent_projects_list.setMaximumHeight(200)
@@ -171,7 +168,7 @@ class SplashScreen(QWidget):
         
         # Status bar - make clickable to open database settings
         self.status_label = QLabel(f"Database: {os.path.basename(self.db_path)}")
-        self.status_label.setStyleSheet("color: #7f8c8d; font-size: 10px; margin-top: 10px;")
+        self.status_label.setStyleSheet("color: palette(placeholder-text); font-size: 10px; margin-top: 10px;")
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setCursor(Qt.PointingHandCursor)
         self.status_label.mousePressEvent = lambda e: self.open_database_settings()

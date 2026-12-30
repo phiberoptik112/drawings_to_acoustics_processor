@@ -73,7 +73,7 @@ class RT60PlotWidget(QWidget):
         # Status label
         self.status_label = QLabel("Ready to plot RT60 data")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status_label.setStyleSheet("color: #7f8c8d; font-size: 10px; margin-top: 5px;")
+        self.status_label.setStyleSheet("color: palette(placeholder-text); font-size: 10px; margin-top: 5px;")
         layout.addWidget(self.status_label)
         
         self.setLayout(layout)
@@ -307,7 +307,6 @@ class RT60PlotContainer(QWidget):
         
         # Status display
         self.status_display = QLabel("Ready")
-        self.status_display.setStyleSheet("color: #e0e0e0;")
         controls_layout.addWidget(self.status_display)
         
         plot_layout.addLayout(controls_layout)
@@ -338,7 +337,7 @@ class RT60PlotContainer(QWidget):
                 # Create placeholder widget
                 placeholder = QLabel("Materials Summary Widget not available")
                 placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                placeholder.setStyleSheet("color: #7f8c8d; font-style: italic;")
+                placeholder.setStyleSheet("color: palette(placeholder-text); font-style: italic;")
                 main_splitter.addWidget(placeholder)
                 self.materials_summary = None
         

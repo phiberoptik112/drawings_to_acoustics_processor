@@ -103,9 +103,9 @@ class ResultsWidget(QWidget):
         """Create results header with key metrics"""
         header = QFrame()
         header.setFrameStyle(QFrame.Box)
-        # Dark-mode header styling
+        # palette() colors follow the system light/dark theme
         header.setStyleSheet(
-            "QFrame { background-color: #2a2a2a; border: 1px solid #3a3a3a; }"
+            "QFrame { background-color: palette(base); border: 1px solid palette(mid); }"
         )
         
         layout = QHBoxLayout()
@@ -113,7 +113,7 @@ class ResultsWidget(QWidget):
         # Project info
         self.project_name_label = QLabel("Project: Loading...")
         self.project_name_label.setFont(QFont("Arial", 12, QFont.Bold))
-        self.project_name_label.setStyleSheet("color: #e0e0e0; background: transparent;")
+        self.project_name_label.setStyleSheet("color: palette(text); background: transparent; border: none;")
         layout.addWidget(self.project_name_label)
         
         layout.addStretch()
@@ -127,7 +127,7 @@ class ResultsWidget(QWidget):
         for label in [self.spaces_count_label, self.hvac_paths_label, 
                       self.avg_rt60_label, self.avg_nc_label]:
             label.setFont(QFont("Arial", 10, QFont.Bold))
-            label.setStyleSheet("color: #e0e0e0; background: transparent;")
+            label.setStyleSheet("color: palette(text); background: transparent; border: none;")
             layout.addWidget(label)
         
         header.setLayout(layout)
@@ -191,7 +191,7 @@ class ResultsWidget(QWidget):
         # Spaces table
         self.spaces_table = QTableWidget()
         self.spaces_table.setStyleSheet(
-            "QTableWidget { background-color: #1e1e1e; color: #e0e0e0; gridline-color: #3a3a3a; }"
+            "QTableWidget { background-color: palette(base); color: palette(text); gridline-color: palette(mid); }"
         )
         self.spaces_table.setColumnCount(8)
         self.spaces_table.setHorizontalHeaderLabels([
@@ -213,7 +213,7 @@ class ResultsWidget(QWidget):
         # HVAC paths table
         self.hvac_table = QTableWidget()
         self.hvac_table.setStyleSheet(
-            "QTableWidget { background-color: #1e1e1e; color: #e0e0e0; gridline-color: #3a3a3a; }"
+            "QTableWidget { background-color: palette(base); color: palette(text); gridline-color: palette(mid); }"
         )
         self.hvac_table.setColumnCount(7)
         self.hvac_table.setHorizontalHeaderLabels([
@@ -247,7 +247,7 @@ class ResultsWidget(QWidget):
         # NC compliance table
         self.nc_table = QTableWidget()
         self.nc_table.setStyleSheet(
-            "QTableWidget { background-color: #1e1e1e; color: #e0e0e0; gridline-color: #3a3a3a; }"
+            "QTableWidget { background-color: palette(base); color: palette(text); gridline-color: palette(mid); }"
         )
         self.nc_table.setColumnCount(6)
         self.nc_table.setHorizontalHeaderLabels([
@@ -281,7 +281,7 @@ class ResultsWidget(QWidget):
         # Radiated noise by space table
         self.radiated_table = QTableWidget()
         self.radiated_table.setStyleSheet(
-            "QTableWidget { background-color: #1e1e1e; color: #e0e0e0; gridline-color: #3a3a3a; }"
+            "QTableWidget { background-color: palette(base); color: palette(text); gridline-color: palette(mid); }"
         )
         self.radiated_table.setColumnCount(7)
         self.radiated_table.setHorizontalHeaderLabels([
@@ -310,7 +310,7 @@ class ResultsWidget(QWidget):
 
         self.ceiling_table = QTableWidget()
         self.ceiling_table.setStyleSheet(
-            "QTableWidget { background-color: #1e1e1e; color: #e0e0e0; gridline-color: #3a3a3a; }"
+            "QTableWidget { background-color: palette(base); color: palette(text); gridline-color: palette(mid); }"
         )
         self.ceiling_table.setColumnCount(4)
         self.ceiling_table.setHorizontalHeaderLabels([
@@ -575,9 +575,9 @@ class ResultsWidget(QWidget):
             nc_rating = path.calculated_nc or 0
             nc_item = QTableWidgetItem(path.nc_display() if path.calculated_nc is not None else "N/A")
             if nc_rating > 45:
-                nc_item.setBackground(QColor(255, 200, 200))  # Light red
+                nc_item.setBackground(QColor(230, 60, 60, 90))  # Light red
             elif nc_rating > 35:
-                nc_item.setBackground(QColor(255, 255, 200))  # Light yellow
+                nc_item.setBackground(QColor(230, 190, 0, 90))  # Light yellow
             self.hvac_table.setItem(row, 4, nc_item)
             
             # Length
@@ -635,11 +635,11 @@ class ResultsWidget(QWidget):
             if measured_nc <= required_nc:
                 status = "✓ Compliant"
                 status_item = QTableWidgetItem(status)
-                status_item.setBackground(QColor(200, 255, 200))  # Light green
+                status_item.setBackground(QColor(60, 180, 80, 90))  # Light green
             else:
                 status = "✗ Non-compliant"
                 status_item = QTableWidgetItem(status)
-                status_item.setBackground(QColor(255, 200, 200))  # Light red
+                status_item.setBackground(QColor(230, 60, 60, 90))  # Light red
             
             self.nc_table.setItem(row, 3, status_item)
             
