@@ -233,6 +233,13 @@ def initialize_database(db_path=None):
 	except ImportError:
 		pass
 
+	# Floor elevations and duct risers between pages
+	try:
+		from .migrate_floor_routes import ensure_floor_route_schema
+		run_migration("Floor and riser schema", ensure_floor_route_schema)
+	except ImportError:
+		pass
+
 	# Adjacency detection schema (drawing_pages table, PDF-native coords, thresholds)
 	try:
 		from .migrate_adjacency_schema import ensure_adjacency_schema
@@ -244,13 +251,6 @@ def initialize_database(db_path=None):
 	try:
 		from .migrate_radiated_noise_schema import ensure_radiated_noise_schema
 		run_migration("Radiated noise schema", ensure_radiated_noise_schema)
-	except ImportError:
-		pass
-
-	# Floor elevations and duct risers between pages
-	try:
-		from .migrate_floor_routes import ensure_floor_route_schema
-		run_migration("Floor and riser schema", ensure_floor_route_schema)
 	except ImportError:
 		pass
 
