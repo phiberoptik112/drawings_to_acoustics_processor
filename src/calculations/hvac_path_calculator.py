@@ -29,6 +29,8 @@ from datetime import datetime
 import json as _json
 import csv as _csv
 from utils import get_user_data_directory
+from utils.duct_routes import base_position, same_component
+from utils.floors import RISER, get_page
 from utils.platform_utils import env_flag
 
 logger = logging.getLogger(__name__)
@@ -147,15 +149,19 @@ class HVACPathCalculator:
                 db_components = {}
                 for comp_data in components:
                     component_type = comp_data.get('component_type', 'unknown')
+                    x, y = base_position(comp_data)
+                    page = get_page(session, comp_data.get('drawing_id', 0), comp_data.get('page_number', 1))
                     
                     hvac_comp = HVACComponent(
                         project_id=project_id,
                         drawing_id=comp_data.get('drawing_id', 0),
                         page_number=comp_data.get('page_number', 1),  # Store page for multi-page PDFs
+                        floor_label=page.floor_label if page else None,
+                        route_link_id=comp_data.get('route_link_id'),
                         name=f"{component_type.upper()}-{len(db_components)+1}",
                         component_type=component_type,
-                        x_position=comp_data.get('x', 0),
-                        y_position=comp_data.get('y', 0),
+                        x_position=x,
+                        y_position=y,
                         # Provide a sensible default A-weighted level so a path can be calculated
                         # even when mechanical schedules are not linked yet.
                         noise_level=comp_data.get('noise_level')
@@ -233,6 +239,7 @@ class HVACPathCalculator:
                 
                 # Create segments using actual connections from drawing
                 created_segments: List[HVACSegment] = []
+                flow_into = {}  # component id -> CFM of the segment that ends there
                 import os
                 debug_enabled = env_flag('HVAC_DEBUG_EXPORT')
                 if debug_enabled:
@@ -244,28 +251,10 @@ class HVACPathCalculator:
                         logger.debug("DEBUG_PATH: Segment %s duct_width: %s", i, seg_data.get('duct_width', 'MISSING'))
                         logger.debug("DEBUG_PATH: Segment %s duct_height: %s", i, seg_data.get('duct_height', 'MISSING'))
                     # Find the actual connected components
-                    from_comp_id = None
-                    to_comp_id = None
-                    
-                    # Find from_component
-                    if seg_data.get('from_component'):
-                        from_comp_data = seg_data['from_component']
-                        for comp_idx, db_comp in db_components.items():
-                            if (db_comp.x_position == from_comp_data.get('x', 0) and 
-                                db_comp.y_position == from_comp_data.get('y', 0) and
-                                db_comp.component_type == from_comp_data.get('component_type', 'unknown')):
-                                from_comp_id = db_comp.id
-                                break
-                    
-                    # Find to_component
-                    if seg_data.get('to_component'):
-                        to_comp_data = seg_data['to_component']
-                        for comp_idx, db_comp in db_components.items():
-                            if (db_comp.x_position == to_comp_data.get('x', 0) and 
-                                db_comp.y_position == to_comp_data.get('y', 0) and
-                                db_comp.component_type == to_comp_data.get('component_type', 'unknown')):
-                                to_comp_id = db_comp.id
-                                break
+                    from_comp_id, to_comp_id = (
+                        next((db_components[n].id for n, comp_data in enumerate(components)
+                              if same_component(comp_data, seg_data.get(end))), None)
+                        for end in ('from_component', 'to_component'))
                     
                     # Only create segment if BOTH endpoints are resolved to satisfy NOT NULL FKs
                     if from_comp_id is not None and to_comp_id is not None:
@@ -274,7 +263,11 @@ class HVACPathCalculator:
                         segment_cfm = DEFAULT_CFM_FALLBACK
                         cfm_source = "fallback"
                         
-                        if from_comp and hasattr(from_comp, 'cfm') and from_comp.cfm:
+                        if from_comp and from_comp.component_type == RISER and from_comp_id in flow_into:
+                            # A riser passes on whatever arrives at it
+                            segment_cfm = from_comp.cfm = flow_into[from_comp_id]
+                            cfm_source = "riser"
+                        elif from_comp and hasattr(from_comp, 'cfm') and from_comp.cfm:
                             segment_cfm = from_comp.cfm
                             cfm_source = "component_cfm"
                         elif from_comp and hasattr(from_comp, 'component_type'):
@@ -309,52 +302,9 @@ class HVACPathCalculator:
                         except Exception:
                             pass
                         created_segments.append(hvac_segment)
+                        flow_into[to_comp_id] = segment_cfm
                     else:
-                        # Fallback: if neither endpoint matched by exact equality, try position/type match
-                        # to be resilient to dict identity differences between overlay and calculator
-                        fc = seg_data.get('from_component') or {}
-                        tc = seg_data.get('to_component') or {}
-                        def match_id_by_pos(cdict):
-                            for _, db_comp in db_components.items():
-                                if (db_comp.x_position == cdict.get('x', 0) and
-                                    db_comp.y_position == cdict.get('y', 0) and
-                                    db_comp.component_type == cdict.get('component_type', 'unknown')):
-                                    return db_comp.id
-                            return None
-                        from_comp_id = match_id_by_pos(fc)
-                        to_comp_id = match_id_by_pos(tc)
-                        if from_comp_id is not None and to_comp_id is not None:
-                            # Get CFM from fallback logic too
-                            from_comp = next((c for c in db_components.values() if c.id == from_comp_id), None)
-                            segment_cfm = DEFAULT_CFM_FALLBACK
-                            if from_comp and hasattr(from_comp, 'cfm') and from_comp.cfm:
-                                segment_cfm = from_comp.cfm
-                            elif from_comp and hasattr(from_comp, 'component_type'):
-                                segment_cfm = get_default_cfm_for_component(from_comp.component_type)
-                                
-                            hvac_segment = HVACSegment(
-                                hvac_path_id=hvac_path.id,
-                                from_component_id=from_comp_id,
-                                to_component_id=to_comp_id,
-                                length=seg_data.get('length_real', 0),
-                                segment_order=i+1,
-                                duct_width=seg_data.get('duct_width') or DEFAULT_DUCT_WIDTH_IN,
-                                duct_height=seg_data.get('duct_height') or DEFAULT_DUCT_HEIGHT_IN,
-                                duct_shape='rectangular',
-                                duct_type='sheet_metal',
-                                flow_rate=segment_cfm
-                            )
-                            session.add(hvac_segment)
-                            session.flush()  # Ensure ID is available for linking
-                            try:
-                                seg_data['db_segment_id'] = hvac_segment.id
-                                seg_data['hvac_segment_id'] = hvac_segment.id
-                            except Exception:
-                                pass
-                            created_segments.append(hvac_segment)
-                        else:
-                            if self.debug_export_enabled:
-                                logger.debug("DEBUG: Skipping segment %s creation - endpoints not both resolved (from=%s, to=%s)", i, from_comp_id, to_comp_id)
+                        logger.debug("DEBUG: Skipping segment %s creation - endpoints not both resolved (from=%s, to=%s)", i, from_comp_id, to_comp_id)
                 
                 # Reorder segments by connectivity from source to terminal
                 try:

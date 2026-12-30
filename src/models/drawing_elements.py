@@ -181,6 +181,11 @@ class DrawingElement(Base):
 				},
 				'saved_zoom': saved_zoom
 			}
+			# Ducts refer to their end components by this id, so it has to survive
+			# a reload; route_link_id ties a riser marker to its other end
+			for key in ('_element_id', 'route_link_id'):
+				if element_data.get(key) is not None:
+					element.properties[key] = element_data[key]
 		elif element_type == 'segment':
 			element.element_name = f"Segment {element_data.get('length_formatted', '')}"
 			element.end_x_position = element_data.get('end_x')
@@ -284,10 +289,12 @@ class DrawingElementManager:
 					# Skip measurements if they're temporary
 					if element_type == 'measurements' and not element_data.get('persistent', True):
 						continue
-					# Skip segments without path linkage - they are work-in-progress
-					# and should not be persisted until part of an HVAC path
+					# Stray ducts attached to nothing are not kept. Ducts joined to a
+					# component are: a route over several pages is drawn one page at
+					# a time, before there is a path to own any of it.
 					if element_type == 'segments' and not (
-							element_data.get('hvac_path_id') or element_data.get('db_path_id')):
+							element_data.get('hvac_path_id') or element_data.get('db_path_id')
+							or element_data.get('from_component') or element_data.get('to_component')):
 						continue
 					elem_page = element_data.get('page_number')
 					if elem_page is not None and elem_page != page_number:

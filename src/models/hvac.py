@@ -89,6 +89,7 @@ class HVACComponent(Base):
     pdf_page_width = Column(Float)
     pdf_page_height = Column(Float)
     floor_label = Column(String(100))
+    route_link_id = Column(Integer, ForeignKey('route_links.id'))  # set on 'riser' components
 
     created_date = Column(DateTime, default=datetime.utcnow)
     

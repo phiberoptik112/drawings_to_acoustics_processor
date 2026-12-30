@@ -25,6 +25,7 @@ from .component_library_dialog import ComponentLibraryDialog
 from .hvac_receiver_dialog import HVACReceiverDialog
 from .hvac_segment_dialog import HVACSegmentDialog
 from help import HelpMixin
+from utils.duct_routes import same_component
 from utils.settings_manager import get_settings_manager
 from ui.widgets.path_sequence_widget import PathSequenceWidget
 from ui.widgets.nc_results_table import NCResultsTableWidget
@@ -179,7 +180,8 @@ class HVACPathDialog(HelpMixin, QDialog):
                 'component_type': comp_data.get('component_type', 'unknown'),
                 'x_position': comp_data.get('x', 0),
                 'y_position': comp_data.get('y', 0),
-                'noise_level': comp_data.get('noise_level', 50.0)
+                'noise_level': comp_data.get('noise_level', 50.0),
+                'drawing_data': comp_data,
             })()
             self.components.append(component)
         
@@ -235,10 +237,7 @@ class HVACPathDialog(HelpMixin, QDialog):
     def find_component_by_data(self, comp_data):
         """Find component by drawing data"""
         for comp in self.components:
-            # Use small tolerance for float position comparison
-            if (abs(comp.x_position - comp_data.get('x', 0)) < 1.0 and 
-                abs(comp.y_position - comp_data.get('y', 0)) < 1.0 and
-                comp.component_type == comp_data.get('component_type', 'unknown')):
+            if same_component(comp.drawing_data, comp_data):
                 return comp
         return None
         
@@ -1101,6 +1100,10 @@ class HVACPathDialog(HelpMixin, QDialog):
         elbows_info = []
 
         for seg in self.segments:
+            link_ids = [getattr(getattr(seg, end, None), 'route_link_id', None)
+                        for end in ('from_component', 'to_component')]
+            if link_ids[0] and link_ids[0] == link_ids[1]:
+                continue  # a riser between pages has no line to place a silencer on
             seg_id = getattr(seg, 'id', None)
 
             # Get segment geometry from database or component positions
@@ -3191,9 +3194,9 @@ class HVACPathDialog(HelpMixin, QDialog):
             if (not self.is_editing) and self.drawing_components and self.drawing_segments:
                 # Add drawing ID and page number to components
                 for comp in self.drawing_components:
-                    comp['drawing_id'] = self.drawing_id
-                    if 'page_number' not in comp:
-                        comp['page_number'] = getattr(self, 'drawing_page_number', 1)
+                    # Components reached through a riser already name their own page
+                    comp.setdefault('drawing_id', self.drawing_id)
+                    comp.setdefault('page_number', getattr(self, 'drawing_page_number', 1))
                 
                 drawing_data = {
                     'components': self.drawing_components,
