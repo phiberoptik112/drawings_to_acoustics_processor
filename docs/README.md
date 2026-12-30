@@ -79,6 +79,7 @@ If it's a bug still being worked on, it goes in `investigations/`. Once the work
 - `LEED_EXPORT_FEATURE.md`: Export to the LEED acoustic performance template.
 
 ## plans/
+- `WINDOWS_BACKLOG_PLAN.md`: Fixes and features from the first Windows run (Dec 2026), with PR links and what comes later.
 - `RELEASE_BRANCH_PLAN.md`: Consolidating branches into `main` and cutting the user-facing `release` branch (Dec 2026).
 - `UI_WORKFLOW_REFACTOR_PLAN.md`: Plan to unify the dashboard and drawing workflows.
 - `drawing_sets_comparison_plan.md`: Detailed plan for drawing sets and comparisons.
